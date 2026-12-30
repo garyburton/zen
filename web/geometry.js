@@ -116,8 +116,20 @@ function noise3(x, y, z) {
 }
 
 // ---- the ball room ----------------------------------------------------------
-// Dimensions mirror src/balls.blood.
-export const ROOM = { x: 4.5, z: 5.0, h: 3.0, pitX: 2.2, pitZ0: -4.6, pitZ1: -1.4, wall: 0.22, pitH: 0.60 };
+// Filled from the simulation's zen_layout before anything is built.
+export const ROOM = {};
+export const BED = {};
+export const STONES = []; // x, z, radius (from Blood), height (looks only)
+const STONE_HEIGHTS = [0.42, 0.14, 0.27, 0.30, 0.13];
+let tine = 0;
+
+export function configure(layout) {
+  if (layout.stones.length !== STONE_HEIGHTS.length) throw new Error('stone count changed: update STONE_HEIGHTS and uStones');
+  Object.assign(ROOM, layout.room);
+  Object.assign(BED, layout.bed);
+  STONES.splice(0, STONES.length, ...layout.stones.map((s, i) => [...s, STONE_HEIGHTS[i]]));
+  tine = layout.tine;
+}
 export const LAMPS = [{ y: 2.15, z: -4.05, half: 1.9 }, { y: 2.6, z: 1.6, half: 1.7 }];
 
 export function buildRoom() {
@@ -171,11 +183,6 @@ export function buildRoom() {
 }
 
 // ---- the garden -------------------------------------------------------------
-export const BED = { x: 2.56, z: 1.92, y: 0.04 };
-export const STONES = [ // x, z, r, height (x/z/r mirror src/sand.blood)
-  [-1.30, -0.55, 0.34, 0.42], [-0.86, -0.28, 0.16, 0.14], [1.28, 0.34, 0.38, 0.27], [1.76, 0.02, 0.17, 0.30], [0.34, -1.12, 0.21, 0.13],
-];
-
 export function buildGarden() {
   seedState = 991;
   const g = new Mesh();
@@ -379,7 +386,7 @@ function lantern(g, x, z) {
 export function buildRake() {
   const g = new Mesh();
   g.box(0, 0.087, 0, 0.40, 0.05, 0.06, M.RAKEWOOD, 0.014);
-  for (let i = -2; i <= 2; i++) g.tube([i * 0.075, 0, 0], [i * 0.075, 0.072, 0], 0.007, 0.019, M.RAKEWOOD, 8);
+  for (let i = -2; i <= 2; i++) g.tube([i * tine, 0, 0], [i * tine, 0.072, 0], 0.007, 0.019, M.RAKEWOOD, 8);
   return g.data();
 }
 

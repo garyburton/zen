@@ -36,9 +36,6 @@ fn init_balls(mut z: Zen) {
     z.carried = 0
     z.in_pit = 0
     z.fill = 0.0
-    z.player_x = 0.0
-    z.player_z = 2.6
-    z.gather = 0
     let n = z.n
     let i: u32 = 0
     while i < n {

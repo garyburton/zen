@@ -24,9 +24,10 @@ Decisions he has made (do not undo them without asking):
 
 ```
 src/zen.blood      @repr(C) state struct, exports
+src/player.blood   walking and collision, aim, armful position, rake head and stroke
 src/balls.blood    3D sphere physics (position-based, counting-sort grid, sleeping), gather, drop, AO
-src/sand.blood     512x384 heightfield (1 cm cells), rake stamp, slumping
-web/main.js        cameras, controls, rake, deer-scarer timing, frame loop
+src/sand.blood     512x384 heightfield (1 cm cells), stones, rake stamp, slumping
+web/main.js        cameras, input, rake model pose, deer-scarer timing, frame loop
 web/wasm.js        wrapper round the wasm exports
 web/renderer.js    shadow map, MSAA HDR target, ball LOD batches, bloom, ACES
 web/shaders.js     lighting and procedural materials (material ids match `M` in geometry.js)
@@ -36,7 +37,15 @@ tests/             sim.mjs (headless physics), drive.mjs (headless browser)
 DESIGN.md          original spec; its v2 note at the top wins where they differ
 ```
 
-Blood owns simulation only. JS owns input, cameras, drawing and sound.
+## The split
+
+**Blood owns the rules** (anything that changes what happens): movement, collision, gathering, dropping,
+where the rake is and what it carves, and every shared dimension. **JS owns presentation and devices**:
+input, look angles, cameras, models, drawing, sound, UI. Each frame JS sends intent
+(`zen_control`: dt, forward, strafe, yaw, pitch, gather) and reads back positions (`zen_view`) and buffers.
+
+So a new rule goes in Blood with a check in `sim.mjs`. A new look or sound goes in JS.
+The per-frame copies cost about 2 microseconds for 2600 balls, so don't bother with zero-copy tricks.
 
 ## Build, run, test
 
@@ -47,7 +56,7 @@ bash scripts/build.sh          # check + build web/zen.wasm
 blood lint                     # keep at 0 findings
 node tests/sim.mjs             # must end ALL OK
 bash scripts/serve.sh 8123     # drive.mjs expects this port
-node tests/drive.mjs <title|ball|drop|sand|walk|touch|audio|perf>
+node tests/drive.mjs <title|drop|sand|touch|audio|perf>
 ```
 
 `web/zen.wasm` is committed: Vercel serves `web/` as static files and builds nothing. **Rebuild and commit
@@ -57,24 +66,23 @@ it after any `.blood` change.** After pushing, compare hashes of the live files 
 `?mode=0|1` opens a room directly, `?nolock=1` skips pointer lock, `?probe=1` shows fps and exposes
 `window.__zen`.
 
-## Keep these in step
+## Shared values
 
-| Value | Blood | JS / GLSL |
-|---|---|---|
-| Room and pit size | `balls.blood` constants | `ROOM` in geometry.js; pit mat occlusion in shaders.js |
-| Stones | `init_sand` in sand.blood (x, z, r) | `STONES` in geometry.js |
-| Rake tine spacing | `TINE_P`, `HEAD_HALF` | `buildRake` |
-| Max balls 2600 | array sizes in zen.blood | scratch buffer in wasm.js |
-| Ball instance, 8 floats | `INST`, `pack_instances` | renderer.js attributes, `FS_BALL` |
-| Exports | `ffi.symbols` in package.blood | wasm.js |
+`zen_layout` reports room, pit, sand, tine spacing and stone positions; `configure()` in geometry.js takes
+them before building anything, and renderer.js passes them to shaders as uniforms. **Change them in Blood
+only.** Still kept in step by hand:
 
-The fountain position is also written literally in the water shader.
+- Max balls 2600: array sizes in zen.blood and the scratch buffer in wasm.js.
+- Ball instance layout: `pack_instances` and the attributes in renderer.js / `FS_BALL`.
+- Stone count 5: `STONE_N`, `STONE_HEIGHTS` in geometry.js, `uStones[5]` in shaders.js.
+- A new export goes in `ffi.symbols` (package.blood) and wasm.js.
 
 ## Traps already hit
 
 - Blood has no `let mut`. Integer overflow traps, so hashes need `@overflow(wrap)`.
 - A ball that is still falling must never sleep, or it freezes in mid-air. `sim.mjs` checks for floaters.
 - Carried balls sit in non-overlapping slots. Just-dropped neighbours are separated without gaining speed.
+- Drop from above the heap (`pile_top`): a ball released inside another is launched.
 - The sand does not cast shadows: its relief is finer than the shadow map and turns to noise.
 - The headless browser uses software GL (about 1 fps). Wait long enough for physics to advance, and never
   quote its frame rate. Real-device performance, touch feel and sound have not been checked by an agent.

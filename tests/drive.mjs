@@ -87,48 +87,12 @@ async function main() {
     await open('?mode=0&probe=1'); await shot('z_touch_ball');
     await open('?mode=1&probe=1'); await shot('z_touch_sand');
   }
-  if (which === 'all' || which === 'walk') {
-    await open('?mode=0&probe=1&nolock=1');
-    const key = (t, k) => js(`window.dispatchEvent(new KeyboardEvent('${t}', { key: '${k}' }))`);
-    await js(`window.__f = 0; (function t() { window.__f++; requestAnimationFrame(t); })()`);
-    await key('keydown', 'w');
-    let p = 2.4;
-    // software GL renders only a few frames a second, so walk until the pit stops us
-    for (let i = 0; i < 60; i++) {
-      await sleep(1000);
-      const next = await js(`window.__zen.player.z`);
-      if (i > 8 && Math.abs(next - p) < 0.001 && next < -0.8) break;
-      p = next;
-    }
-    await key('keyup', 'w');
-    console.log('frames drawn', await js('window.__f'), 'walked to z', p.toFixed(2), Math.abs(p + 0.88) < 0.05 ? '(stopped at the pit)' : '(still short of the pit)');
-    await shot('z_walk');
-  }
   const cx = W / 2, cy = H / 2;
 
   if (which === 'all' || which === 'title') { await open(''); await shot('z_title'); }
 
-  if (which === 'all' || which === 'ball') {
-    await open('?mode=0&probe=1&nolock=1');
-    await shot('z_ball_0');
-    await fire('pointerdown', cx, cy);
-    await sleep(3500);
-    await shot('z_ball_1');
-    console.log('hands:', await js(`document.querySelector('#hands').textContent`));
-    await fire('pointerup', cx, cy);
-    // face the pit and pour
-    await js(`Object.assign(window.__zen.player, { x: 0, z: 0.4, yaw: 0, pitch: -0.55 })`);
-    await sleep(1200);
-    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))`);
-    await sleep(900);
-    await shot('z_ball_2');
-    await sleep(3500);
-    await shot('z_ball_3');
-    console.log('hud:', await js(`document.querySelector('#progress-label').textContent`));
-  }
-
   const key = (t, k) => js(`window.dispatchEvent(new KeyboardEvent('${t}', { key: '${k}' }))`);
-  const place = (o) => js(`Object.assign(window.__zen.player, ${JSON.stringify(o)})`);
+  const place = (o) => js(`window.__zen.place(${JSON.stringify(o)})`);
 
   if (which === 'all' || which === 'sand') {
     await open('?mode=1&probe=1&nolock=1');

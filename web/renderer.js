@@ -1,7 +1,7 @@
 // WebGL2 renderer: shadow map, multisampled HDR target, bloom, filmic composite.
 import * as S from './shaders.js';
 import { mul, perspective, ortho, lookAt, norm, sub, cross, scale } from './math.js';
-import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, BED, M } from './geometry.js';
+import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, ROOM, BED, M } from './geometry.js';
 
 export const SUN_DIR = norm([-0.68, 0.5, 0.4]);
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -107,7 +107,7 @@ export class Renderer {
     const gl = this.gl;
     this.heightTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, 512, 384);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, BED.w, BED.h);
     params(gl);
   }
 
@@ -246,7 +246,7 @@ export class Renderer {
   uploadSandRows(y0, y1, view) {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.heightTex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, 512, y1 - y0 + 1, gl.RED, gl.FLOAT, view);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, BED.w, y1 - y0 + 1, gl.RED, gl.FLOAT, view);
   }
 
   // o: { scene: 0|1, cam: {eye,target,fov}, rake: matrix|null, time, bloom, grain }
@@ -305,11 +305,16 @@ export class Renderer {
     const u = prog.u;
     if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
     if (u.uTime) gl.uniform1f(u.uTime, o.time);
+    if (u.uBed) gl.uniform2f(u.uBed, BED.x, BED.z);
     if (depthOnly) return u;
     if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, lightVP);
     if (u.uEye) gl.uniform3fv(u.uEye, o.cam.eye);
     if (u.uScene) gl.uniform1i(u.uScene, o.scene);
     if (u.uSunDir) gl.uniform3fv(u.uSunDir, SUN_DIR);
+    if (u.uRoom) gl.uniform2f(u.uRoom, ROOM.x, ROOM.z);
+    if (u.uPit) gl.uniform3f(u.uPit, ROOM.pitX, ROOM.pitZ0, ROOM.pitZ1);
+    if (u.uSandY) gl.uniform1f(u.uSandY, BED.y);
+    if (u.uPool) gl.uniform2f(u.uPool, FOUNTAIN.x - 0.47 * FOUNTAIN.scale, FOUNTAIN.z);
     // haze begins just beyond what the camera is looking at, however far back it sits
     if (u.uFogStart) gl.uniform1f(u.uFogStart, 6.5);
     if (u.uLamps) gl.uniform4fv(u.uLamps, this.lamps);
@@ -425,4 +430,3 @@ function pick(data, mats) {
   return new Float32Array(out);
 }
 
-export { BED };

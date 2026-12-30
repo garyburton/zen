@@ -1,0 +1,161 @@
+namespace zen
+
+// The gardener / tidier: walking, what you are looking at, where your arms are
+// and where the rake head sits. JS only reports intent (move, yaw, pitch).
+
+const EYE: f32 = 1.55
+const PLAYER_START_Z: f32 = 2.4
+
+fn walk(mut z: Zen, dt: f32, fwd: f32, side: f32, yaw: f32) {
+    let len = (fwd * fwd + side * side).sqrt()
+    z.player_moving = if len > 0.05 { 1 } else { 0 }
+    if z.player_moving == 0 { return }
+    let f = fwd
+    let r = side
+    if len > 1.0 {
+        f = f / len
+        r = r / len
+    }
+    // a slower, deliberate pace in the garden, slower still with the rake down
+    let pace: f32 = 1.7
+    if z.mode == 1 { pace = if z.rake_down == 1 { 0.8 } else { 1.35 } }
+    let sp = pace * dt
+    let s = yaw.sin()
+    let c = yaw.cos()
+    let x = z.player_x + (-s * f + c * r) * sp
+    let zz = z.player_z + (-c * f - s * r) * sp
+    if z.mode == 1 {
+        z.player_x = clampf(x, -3.7, 3.7)
+        z.player_z = clampf(zz, -1.9, 3.1)
+        let k: u32 = 0
+        while k < STONE_N {
+            let dx = z.player_x - z.stones_x[k]
+            let dz = z.player_z - z.stones_z[k]
+            let d = (dx * dx + dz * dz).sqrt()
+            let min = z.stones_r[k] + 0.2
+            if d < min && d > 0.0001 {
+                z.player_x = z.stones_x[k] + dx / d * min
+                z.player_z = z.stones_z[k] + dz / d * min
+            }
+            k = k + 1
+        }
+    } else {
+        x = clampf(x, -ROOM_X + 0.35, ROOM_X - 0.35)
+        zz = clampf(zz, -ROOM_Z + 0.35, ROOM_Z - 0.35)
+        // slide around the outside of the pit
+        let bx = PIT_X + PIT_WALL + PLAYER_R
+        let bz = PIT_Z1 + PIT_WALL + PLAYER_R
+        if x.abs() < bx && zz < bz {
+            if z.player_z >= bz - 0.001 { zz = bz }
+            else { x = if x < 0.0 { -bx } else { bx } }
+        }
+        z.player_x = x
+        z.player_z = zz
+    }
+}
+
+// highest resting ball under the armful
+fn pile_top(z: Zen, x: f32, zz: f32) -> f32 {
+    let top: f32 = 0.0
+    let i: u32 = 0
+    while i < z.n {
+        if z.flags[i] == 0 && z.fly[i] == 0u8 && z.py[i] > top {
+            let dx = z.px[i] - x
+            let dz = z.pz[i] - zz
+            if dx * dx + dz * dz < 0.3 { top = z.py[i] }
+        }
+        i = i + 1
+    }
+    top
+}
+
+// where the view meets the floor, and where the armful is held
+fn reach_out(mut z: Zen, yaw: f32, pitch: f32) {
+    let flat = pitch.cos()
+    let fx = -yaw.sin() * flat
+    let fy = pitch.sin()
+    let fz = -yaw.cos() * flat
+    let t: f32 = 1000.0
+    if fy < -0.02 { t = (0.1 - EYE) / fy }
+    t = minf(t, 3.4 / maxf(flat, 0.001))
+    z.aim_x = clampf(z.player_x + fx * t, -ROOM_X + 0.1, ROOM_X - 0.1)
+    z.aim_y = 0.1
+    z.aim_z = clampf(z.player_z + fz * t, -ROOM_Z + 0.1, ROOM_Z - 0.1)
+
+    let ux = -yaw.sin()
+    let uz = -yaw.cos()
+    let x = z.player_x + ux * 0.95
+    let zz = z.player_z + uz * 0.95
+    let y = maxf(0.78, 0.93 + fy.sin() * 0.55)
+    // standing at the pit, the arms reach out over it so the balls can be let go inside
+    let px = clampf(x, -PIT_X + 0.42, PIT_X - 0.42)
+    let pz = clampf(zz, PIT_Z0 + 0.42, PIT_Z1 - 0.42)
+    let gap = ((px - x) * (px - x) + (pz - zz) * (pz - zz)).sqrt()
+    if gap < 0.95 && (px - z.player_x) * ux + (pz - z.player_z) * uz > 0.0 {
+        x = px
+        zz = pz
+        // ...and lift clear of the heap beneath, so nothing is let go inside another ball
+        y = maxf(y, clampf(pile_top(z, px, pz) + 0.34, 1.08, 1.38))
+    }
+    z.hold_x = x
+    z.hold_y = y
+    z.hold_z = zz
+}
+
+// The rake head rests where the view meets the sand, within reach of the handle,
+// and stays out of the stones. While down, its travel carves the grooves.
+fn drive_rake(mut z: Zen, dt: f32, yaw: f32, pitch: f32) {
+    let flat = maxf(pitch.cos(), 0.001)
+    let fy = pitch.sin()
+    let reach: f32 = 1.6
+    if fy < -0.05 { reach = clampf((SAND_H - EYE) / fy * flat, 0.75, 1.6) }
+    let half_x = GRID_W.to_f32() * SAND_CW * 0.5
+    let half_z = GRID_H.to_f32() * SAND_CW * 0.5
+    let x = clampf(z.player_x - yaw.sin() * reach, -half_x + 0.06, half_x - 0.06)
+    let zz = clampf(z.player_z - yaw.cos() * reach, -half_z + 0.06, half_z - 0.06)
+    // stones sit in touching groups: push out repeatedly so leaving one does not enter another
+    let k: u32 = 0
+    while k < STONE_N * 4 {
+        let s = k % STONE_N
+        let dx = x - z.stones_x[s]
+        let dz = zz - z.stones_z[s]
+        let d = (dx * dx + dz * dz).sqrt()
+        let min = z.stones_r[s] + 0.09
+        if d < min {
+            // dead centre has no direction to leave by: come out towards the gardener
+            if d > 0.0001 {
+                x = z.stones_x[s] + dx / d * min
+                zz = z.stones_z[s] + dz / d * min
+            } else {
+                zz = z.stones_z[s] + min
+            }
+        }
+        k = k + 1
+    }
+    z.rake_x = x
+    z.rake_z = zz
+    let target: f32 = if z.rake_down == 1 { 0.0 } else { 0.13 }
+    z.rake_lift = z.rake_lift + (target - z.rake_lift) * minf(1.0, dt * 10.0)
+
+    let want = yaw
+    let dx = x - z.anchor_x
+    let dz = zz - z.anchor_z
+    let d = (dx * dx + dz * dz).sqrt()
+    if z.rake_down == 0 {
+        z.anchor_x = x
+        z.anchor_z = zz
+    } else if d > 0.022 {
+        want = dx.atan2(dz)
+        stroke(mut z, z.anchor_x, z.anchor_z, x, zz)
+        z.anchor_x = x
+        z.anchor_z = zz
+    } else {
+        want = z.rake_angle
+    }
+    // the head is symmetrical: always turn the short way round
+    let raw = want - z.rake_angle
+    let turn = raw.sin().atan2(raw.cos())
+    if turn > 1.5707963 { turn = turn - 3.1415927 }
+    if turn < -1.5707963 { turn = turn + 3.1415927 }
+    z.rake_angle = z.rake_angle + turn * minf(1.0, dt * 9.0)
+}

@@ -28,9 +28,10 @@ bash scripts/serve.sh 8080
 
 ```
 src/zen.blood      state struct and exports
+src/player.blood   walking, aim, armful, rake head
 src/balls.blood    3D sphere physics (position-based, counting-sort grid, sleeping), gather, pour, AO
 src/sand.blood     512x384 heightfield, rake stamps, angle-of-repose slumping
-web/main.js        cameras, controls, frame loop
+web/main.js        cameras, input, frame loop
 web/renderer.js    WebGL2: shadow map, MSAA HDR target, bloom, ACES
 web/shaders.js     lighting and procedural materials
 web/geometry.js    the playroom, the garden and the rake, all built in code
@@ -39,5 +40,5 @@ tests/sim.mjs      headless simulation checks (node tests/sim.mjs)
 tests/drive.mjs    headless Chromium play-through and screenshots (serve web/ on :8123 first)
 ```
 
-The page owns input, cameras and drawing; Blood owns the simulation in one `@repr(C)` struct allocated once.
+Blood owns the rules and the shared dimensions; the page owns input, cameras, drawing and sound.
 `vercel.json` serves `web/` as a static site, so `web/zen.wasm` is committed after `bash scripts/build.sh`.

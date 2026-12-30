@@ -14,10 +14,17 @@ const SLUMP: f32 = 0.0078
 const SLUMP_D: f32 = 0.0110
 const TAU: f32 = 6.2831853
 
-fn stone(mut z: Zen, i: u32, x: f32, zz: f32, r: f32) {
-    z.stones_x[i] = x
-    z.stones_z[i] = zz
-    z.stones_r[i] = r
+// the five stones: (x, z, radius), also reported to the page by zen_layout
+fn stone_x(i: u32) -> f32 {
+    match i { 0 => -1.30, 1 => -0.86, 2 => 1.28, 3 => 1.76, _ => 0.34 }
+}
+
+fn stone_z(i: u32) -> f32 {
+    match i { 0 => -0.55, 1 => -0.28, 2 => 0.34, 3 => 0.02, _ => -1.12 }
+}
+
+fn stone_r(i: u32) -> f32 {
+    match i { 0 => 0.34, 1 => 0.16, 2 => 0.38, 3 => 0.17, _ => 0.21 }
 }
 
 fn ridge(d: f32) -> f32 {
@@ -25,11 +32,13 @@ fn ridge(d: f32) -> f32 {
 }
 
 fn init_sand(mut z: Zen) {
-    stone(mut z, 0, -1.30, -0.55, 0.34)
-    stone(mut z, 1, -0.86, -0.28, 0.16)
-    stone(mut z, 2, 1.28, 0.34, 0.38)
-    stone(mut z, 3, 1.76, 0.02, 0.17)
-    stone(mut z, 4, 0.34, -1.12, 0.21)
+    let k: u32 = 0
+    while k < STONE_N {
+        z.stones_x[k] = stone_x(k)
+        z.stones_z[k] = stone_z(k)
+        z.stones_r[k] = stone_r(k)
+        k = k + 1
+    }
 
     let row: u32 = 0
     while row < GRID_H {
@@ -130,7 +139,7 @@ fn cell_at(v: f32, origin: f32, count: u32) -> u32 {
     clampf((v - origin) / SAND_CW, 0.0, (count - 1).to_f32()).to_u32()
 }
 
-fn stamp(mut z: Zen, ex: f32, ez: f32, ux: f32, uz: f32, pen: u32) {
+fn stamp(mut z: Zen, ex: f32, ez: f32, ux: f32, uz: f32) {
     let reach = HEAD_HALF + 0.02
     let c0 = cell_at(ex - reach, SAND_OX, GRID_W)
     let c1 = cell_at(ex + reach, SAND_OX, GRID_W)
@@ -144,17 +153,10 @@ fn stamp(mut z: Zen, ex: f32, ez: f32, ux: f32, uz: f32, pen: u32) {
             let dx = SAND_OX + (col.to_f32() + 0.5) * SAND_CW - ex
             let i = row * GRID_W + col
             if z.stone_mask[i] == 0 {
-                if pen == 2 {
-                    // flat back of the rake
-                    if dx * dx + dz * dz < HEAD_HALF * HEAD_HALF {
-                        z.sand[i] = z.sand[i] + (SAND_H - z.sand[i]) * 0.3
-                    }
-                } else {
-                    let along = dx * ux + dz * uz
-                    let across = dz * ux - dx * uz
-                    if along.abs() < 0.022 && across.abs() < HEAD_HALF {
-                        z.sand[i] = z.sand[i] + (ridge(across) - z.sand[i]) * 0.7
-                    }
+                let along = dx * ux + dz * uz
+                let across = dz * ux - dx * uz
+                if along.abs() < 0.022 && across.abs() < HEAD_HALF {
+                    z.sand[i] = z.sand[i] + (ridge(across) - z.sand[i]) * 0.7
                 }
             }
             col = col + 1
@@ -164,43 +166,30 @@ fn stamp(mut z: Zen, ex: f32, ez: f32, ux: f32, uz: f32, pen: u32) {
     mark_rows(mut z, r0, r1)
 }
 
-// pts: (x, z, pen) triples; pen 1 = tines, 2 = smooth
-fn apply_stroke(mut z: Zen, pts: [f32]) -> u32 {
-    let count = (pts.len() / 3).to_u32()
-    if count < 2 || z.mode != 1 { return 0 }
-    let len: f32 = 0.0
-    let k: u32 = 0
-    while k + 1 < count {
-        let ax = pts[k * 3]
-        let az = pts[k * 3 + 1]
-        let pen = pts[k * 3 + 5].to_u32()
-        let dx = pts[k * 3 + 3] - ax
-        let dz = pts[k * 3 + 4] - az
-        let seg = (dx * dx + dz * dz).sqrt()
-        if seg > 0.0005 && seg < 1.5 && pen != 0 {
-            let ux = dx / seg
-            let uz = dz / seg
-            len = len + seg
-            let steps = clampf(seg / 0.012 + 1.0, 1.0, 130.0).to_u32()
-            let t: u32 = 0
-            while t < steps {
-                let f = (t.to_f32() + 0.5) / steps.to_f32()
-                stamp(mut z, ax + dx * f, az + dz * f, ux, uz, pen)
-                t = t + 1
-            }
-            let s: u32 = 0
-            while s < STONE_N {
-                let sx = ax + dx - z.stones_x[s]
-                let sz = az + dz - z.stones_z[s]
-                let rr = z.stones_r[s] + 0.12
-                if sx * sx + sz * sz < rr * rr { z.audio_rake_contact = 1.0 }
-                s = s + 1
-            }
-        }
-        k = k + 1
+// one stretch of travel with the tines in the sand
+fn stroke(mut z: Zen, ax: f32, az: f32, bx: f32, bz: f32) {
+    let dx = bx - ax
+    let dz = bz - az
+    let seg = (dx * dx + dz * dz).sqrt()
+    if seg < 0.0005 || seg > 1.5 { return }
+    let ux = dx / seg
+    let uz = dz / seg
+    let steps = clampf(seg / 0.012 + 1.0, 1.0, 130.0).to_u32()
+    let t: u32 = 0
+    while t < steps {
+        let f = (t.to_f32() + 0.5) / steps.to_f32()
+        stamp(mut z, ax + dx * f, az + dz * f, ux, uz)
+        t = t + 1
     }
-    z.audio_rake_speed = len * 60.0
-    1
+    let s: u32 = 0
+    while s < STONE_N {
+        let sx = bx - z.stones_x[s]
+        let sz = bz - z.stones_z[s]
+        let rr = z.stones_r[s] + 0.12
+        if sx * sx + sz * sz < rr * rr { z.audio_rake_contact = 1.0 }
+        s = s + 1
+    }
+    z.audio_rake_speed = seg * 60.0
 }
 
 fn copy_sand_rows(mut z: Zen, mut out: [f32]) -> u64 {

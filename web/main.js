@@ -1,6 +1,6 @@
 import { createZen } from './wasm.js';
-import { Renderer, BED } from './renderer.js';
-import { ROOM, STONES, FOUNTAIN } from './geometry.js';
+import { Renderer } from './renderer.js';
+import { configure, BED, FOUNTAIN } from './geometry.js';
 import { ZenAudio } from './audio.js';
 import { add, sub, norm, cross } from './math.js';
 
@@ -28,32 +28,32 @@ let paused = false;
 let restShown = false;
 let lastT = 0, clock = 0;
 
-const player = { x: 0, z: 2.4, yaw: 0, pitch: -0.34, moving: false };
+// yaw and pitch belong to the page; positions are mirrored from the simulation
+const player = { x: 0, z: 2.4, yaw: 0, pitch: -0.34 };
 const keys = new Set();
 const stick = { x: 0, y: 0 };
 let gathering = false;
 
 const rake = { x: 0, z: 0.6, angle: 0, lift: 0.12, down: false };
-let stroke = [];
 
 const locked = () => document.pointerLockElement === canvas;
 const modal = () => ['#settings', '#pause', '#rest'].some((s) => !$(s).classList.contains('hidden'));
 
 // ---- cameras ---------------------------------------------------------------
 function roomCamera() {
-  const eye = [player.x, 1.55, player.z];
+  const eye = [player.x, zen.layout.eye, player.z];
   const cp = Math.cos(player.pitch);
   const f = [-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp];
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-  return { eye, target: add(eye, f), forward: f, aspect, fov: aspect < 1 ? 1.35 : 1.12 };
+  return { eye, target: add(eye, f), aspect, fov: aspect < 1 ? 1.35 : 1.12 };
 }
 
 function gardenCamera() {
-  const eye = [player.x, 1.55, player.z];
+  const eye = [player.x, zen.layout.eye, player.z];
   const cp = Math.cos(player.pitch);
   const f = [-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp];
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-  return { eye, target: add(eye, f), forward: f, aspect, fov: aspect < 1 ? 1.3 : 1.1 };
+  return { eye, target: add(eye, f), aspect, fov: aspect < 1 ? 1.3 : 1.1 };
 }
 
 function titleCamera() {
@@ -63,59 +63,22 @@ function titleCamera() {
   return { eye, target: [sway * 0.3, 0.35, -2.5], aspect, fov: aspect < 1 ? 1.3 : 1.05 };
 }
 
-// where the centre of view meets the floor, limited to arm's-reach distance
-function aimPoint(cam, height, reach) {
-  const f = cam.forward;
-  let t = f[1] < -0.02 ? (height - cam.eye[1]) / f[1] : 1e3;
-  const flat = Math.hypot(f[0], f[2]) || 1e-3;
-  t = Math.min(t, reach / flat);
-  return [
-    Math.max(-ROOM.x + 0.1, Math.min(ROOM.x - 0.1, cam.eye[0] + f[0] * t)),
-    height,
-    Math.max(-ROOM.z + 0.1, Math.min(ROOM.z - 0.1, cam.eye[2] + f[2] * t)),
-  ];
+// ---- the player -------------------------------------------------------------------
+// Walking, reaching and raking are simulated in Blood; this reports intent and reads back.
+function sync() {
+  const v = zen.view();
+  player.x = v.x; player.z = v.z;
+  Object.assign(rake, { x: v.rx, z: v.rz, angle: v.angle, lift: v.lift, down: v.down });
 }
 
-function holdPoint(cam) {
-  const f = norm([cam.forward[0], 0, cam.forward[2]]);
-  let x = player.x + f[0] * 0.95, z = player.z + f[2] * 0.95;
-  let y = Math.max(0.78, 0.93 + Math.sin(cam.forward[1]) * 0.55);
-  // standing at the pit, the arms reach out over it so the balls can be let go inside
-  const px = Math.max(-ROOM.pitX + 0.42, Math.min(ROOM.pitX - 0.42, x));
-  const pz = Math.max(ROOM.pitZ0 + 0.42, Math.min(ROOM.pitZ1 - 0.42, z));
-  const gap = Math.hypot(px - x, pz - z);
-  if (gap < 0.95 && (px - player.x) * f[0] + (pz - player.z) * f[2] > 0) { x = px; z = pz; y = Math.max(y, 1.08); }
-  return [x, y, z];
-}
-
-// ---- player movement ------------------------------------------------------------
-function movePlayer(dt) {
-  let fwd = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - stick.y;
-  let side = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + stick.x;
-  const len = Math.hypot(fwd, side);
-  player.moving = len > 0.05;
-  if (!player.moving) return;
-  if (len > 1) { fwd /= len; side /= len; }
-  // a slower, deliberate pace in the garden
-  const sp = (mode === 1 ? (rake.down ? 0.8 : 1.35) : 1.7) * dt;
-  const s = Math.sin(player.yaw), c = Math.cos(player.yaw);
-  let x = player.x + (-s * fwd + c * side) * sp;
-  let z = player.z + (-c * fwd - s * side) * sp;
-  if (mode === 1) {
-    x = Math.max(-3.7, Math.min(3.7, x));
-    z = Math.max(-1.9, Math.min(3.1, z));
-    [x, z] = clearOfStones(x, z, 0.2);
-  } else {
-    x = Math.max(-ROOM.x + 0.35, Math.min(ROOM.x - 0.35, x));
-    z = Math.max(-ROOM.z + 0.35, Math.min(ROOM.z - 0.35, z));
-    // slide around the outside of the pit
-    const bx = ROOM.pitX + ROOM.wall + 0.3, bz = ROOM.pitZ1 + ROOM.wall + 0.3;
-    if (Math.abs(x) < bx && z < bz) {
-      if (player.z >= bz - 0.001) z = bz;
-      else x = x < 0 ? -bx : bx;
-    }
+function control(dt) {
+  let fwd = 0, side = 0;
+  if (!modal()) {
+    fwd = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - stick.y;
+    side = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0) + stick.x;
   }
-  player.x = x; player.z = z;
+  zen.control([dt, fwd, side, player.yaw, player.pitch, gathering || keys.has('e') ? 1 : 0]);
+  sync();
 }
 
 function drop() {
@@ -123,55 +86,12 @@ function drop() {
   zen.drop();
 }
 
-// ---- the rake --------------------------------------------------------------------
-function clearOfStones(x, z, margin) {
-  for (const [sx, sz, r] of STONES) {
-    const d = Math.hypot(x - sx, z - sz), min = r + margin;
-    if (d < min) { x = sx + ((x - sx) / (d || 1)) * min; z = sz + ((z - sz) / (d || 1)) * min; }
-  }
-  return [x, z];
-}
-
-// the head rests where the view meets the sand, within reach of the handle
-function rakeTarget(cam) {
-  const f = cam.forward;
-  const flat = Math.hypot(f[0], f[2]) || 1e-3;
-  const reach = f[1] < -0.05 ? Math.max(0.75, Math.min(1.6, (BED.y - cam.eye[1]) / f[1] * flat)) : 1.6;
-  let x = player.x + (f[0] / flat) * reach, z = player.z + (f[2] / flat) * reach;
-  x = Math.max(-BED.x + 0.06, Math.min(BED.x - 0.06, x));
-  z = Math.max(-BED.z + 0.06, Math.min(BED.z - 0.06, z));
-  return clearOfStones(x, z, 0.09);
-}
-
-let anchor = [0, 0];
-function moveRake(cam, dt) {
-  const [x, z] = rakeTarget(cam);
-  rake.x = x; rake.z = z;
-  rake.lift += ((rake.down ? 0 : 0.13) - rake.lift) * Math.min(1, dt * 10);
-  let want = Math.atan2(-cam.forward[0], -cam.forward[2]);
-  const dx = x - anchor[0], dz = z - anchor[1], d = Math.hypot(dx, dz);
-  if (rake.down && d > 0.022) {
-    // the tines trail behind the direction of travel, so the grooves follow your path
-    want = Math.atan2(dx, dz);
-    if (stroke.length < 6) stroke = [anchor[0], anchor[1], 1];
-    stroke.push(x, z, 1);
-    if (stroke.length > 180) stroke = stroke.slice(-180);
-    anchor = [x, z];
-  } else if (rake.down) want = rake.angle;
-  else anchor = [x, z];
-  // the head is symmetrical: always turn the short way round
-  let turn = Math.atan2(Math.sin(want - rake.angle), Math.cos(want - rake.angle));
-  if (turn > Math.PI / 2) turn -= Math.PI;
-  if (turn < -Math.PI / 2) turn += Math.PI;
-  rake.angle += turn * Math.min(1, dt * 9);
-}
-
-function rakeMatrices(cam) {
+function rakeMatrices() {
   const y = BED.y - 0.012 + rake.lift;
   const s = Math.sin(rake.angle), c = Math.cos(rake.angle);
   const head = new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, rake.x, y, rake.z, 1]);
   // the handle runs from the socket back to your hands, just below and right of your eyes
-  const f = norm([cam.forward[0], 0, cam.forward[2]]), right = [-f[2], 0, f[0]];
+  const f = [-Math.sin(player.yaw), 0, -Math.cos(player.yaw)], right = [-f[2], 0, f[0]];
   const socket = [rake.x, y + 0.095, rake.z];
   const hand = [player.x + f[0] * 0.22 + right[0] * 0.2, 0.92, player.z + f[2] * 0.22 + right[2] * 0.2];
   const z = sub(hand, socket);
@@ -182,8 +102,7 @@ function rakeMatrices(cam) {
 
 function toggleRake() {
   if (onTitle || paused || mode !== 1 || modal()) return;
-  rake.down = !rake.down;
-  if (rake.down) { anchor = [rake.x, rake.z]; stroke = []; }
+  rake.down = zen.rake();
   $('#rake').textContent = rake.down ? 'Lift rake' : 'Set rake down';
   $('#rake').classList.toggle('ready', rake.down);
   audio.rakeSet(rake.down);
@@ -207,7 +126,7 @@ function scarer(dt) {
 function enter(m) {
   mode = m;
   onTitle = false; paused = false; restShown = false; gathering = false;
-  stroke = []; rake.down = false; milestone = 0;
+  milestone = 0;
   for (const s of ['#title', '#pause', '#settings', '#rest']) $(s).classList.add('hidden');
   $('#hud').classList.remove('hidden');
   $('#hud-mode').textContent = m === 0 ? 'Ball pit' : 'Sand garden';
@@ -225,11 +144,11 @@ function enter(m) {
     : TOUCH ? 'Drag to look · Hold to gather · Stand at the pit and drop'
       : 'Click to look around · WASD walk · Hold to gather · Right-click or Space to drop';
   showLegend();
-  Object.assign(player, m === 0 ? { x: 0, z: 2.4, yaw: 0, pitch: -0.34, moving: false } : { x: 0.15, z: 2.35, yaw: -0.14, pitch: -0.62, moving: false });
-  Object.assign(rake, { x: 0.2, z: 0.8, angle: 0, lift: 0.13 });
+  Object.assign(player, m === 0 ? { yaw: 0, pitch: -0.34 } : { yaw: -0.14, pitch: -0.62 });
   scarerPhase = 3;
   zenCount = zen.init(settings.quality, m, (Math.random() * 0xffffffff) >>> 0);
   shownPct = -1; shownCarry = -1;
+  sync();
   audio.setMode(m);
   audio.setPaused(false);
   if (m === 0) audio.water(0, 0);
@@ -281,31 +200,20 @@ function frame(now) {
   renderer.resize();
 
   let cam, matrix = null;
+  if (!paused) {
+    if (!onTitle) control(dt);
+    zen.step(dt);
+  }
   if (onTitle || mode === 0) {
     cam = onTitle ? titleCamera() : roomCamera();
-    if (!paused) {
-      if (!onTitle) {
-        if (!modal()) movePlayer(dt);
-        cam = roomCamera();
-        const aim = aimPoint(cam, 0.1, 3.4), hold = holdPoint(cam);
-        zen.input([player.x, player.z, player.moving ? 1 : 0, aim[0], aim[1], aim[2], hold[0], hold[1], hold[2], gathering || keys.has('e') ? 1 : 0]);
-      }
-      zen.step(dt);
-    }
     const b = zen.balls();
     renderer.uploadBalls(b.view, b.count, cam);
   } else {
-    if (!paused && !modal()) movePlayer(dt);
     cam = gardenCamera();
-    if (!paused) {
-      moveRake(cam, dt);
-      if (stroke.length >= 6) { zen.stroke(stroke); stroke = stroke.slice(-3); }
-      zen.step(dt);
-      const s = zen.sand();
-      if (s) renderer.uploadSandRows(s.y0, s.y1, s.view);
-      scarer(dt);
-    }
-    matrix = rakeMatrices(cam);
+    const s = zen.sand();
+    if (s) renderer.uploadSandRows(s.y0, s.y1, s.view);
+    if (!paused) scarer(dt);
+    matrix = rakeMatrices();
   }
 
   renderer.render({
@@ -468,13 +376,17 @@ for (const [id, key] of [['#set-bloom', 'bloom'], ['#set-motion', 'reduceMotion'
 
 // ---- boot ------------------------------------------------------------------------
 async function boot() {
+  zen = await createZen('./zen.wasm');
+  configure(zen.layout);
   renderer = new Renderer(canvas);
   renderer.setQuality(settings.quality);
-  zen = await createZen('./zen.wasm');
   zen.init(settings.quality, 0, 1234);
   audio.setVolume(settings.volume);
   if (params.has('mode')) enter(Number(params.get('mode')) === 1 ? 1 : 0);
-  if (PROBE) window.__zen = { zen, player, rake };
+  if (PROBE) {
+    const place = ({ x, z, yaw, pitch }) => { Object.assign(player, { yaw, pitch }); zen.place(x, z); sync(); };
+    window.__zen = { zen, player, rake, place };
+  }
   lastT = performance.now() / 1000;
   requestAnimationFrame(frame);
 }

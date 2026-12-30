@@ -14,6 +14,7 @@ fn clampf(v: f32, lo: f32, hi: f32) -> f32 {
 }
 
 fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 
 @overflow(wrap)
 fn hash1(i: u32) -> f32 {
@@ -47,6 +48,7 @@ pub struct Zen {
     step_count: u32
     gather: u32
     player_moving: u32
+    rake_down: u32
     smooth: u32
     relax_ticks: u32
     sand_y0: u32
@@ -65,6 +67,12 @@ pub struct Zen {
     hold_y: f32
     hold_z: f32
     fill: f32
+    rake_x: f32
+    rake_z: f32
+    rake_angle: f32
+    rake_lift: f32
+    anchor_x: f32
+    anchor_z: f32
     settling: u32
     audio_impact: f32
     audio_energy: f32
@@ -118,32 +126,86 @@ pub fn zen_step(mut z: Zen, dt: f32) -> u32 {
     run_step(mut z, dt)
 }
 
-// [player_x, player_z, moving, aim_x, aim_y, aim_z, hold_x, hold_y, hold_z, gather]
-@export("zen_input")
-pub fn zen_input(mut z: Zen, v: [f32]) -> u32 {
-    if v.len() < 10 || z.mode != 0 { return 0 }
-    z.player_x = v[0]
-    z.player_z = v[1]
-    z.player_moving = if v[2] > 0.5 { 1 } else { 0 }
-    z.aim_x = v[3]
-    z.aim_y = v[4]
-    z.aim_z = v[5]
-    z.hold_x = v[6]
-    z.hold_y = v[7]
-    z.hold_z = v[8]
-    z.gather = if v[9] > 0.5 { 1 } else { 0 }
+// One frame of intent: [dt, forward, strafe, yaw, pitch, gathering].
+// Called every rendered frame, so walking stays smooth above 60 Hz.
+@export("zen_control")
+pub fn zen_control(mut z: Zen, v: [f32]) -> u32 {
+    if v.len() < 6 { return 0 }
+    let dt = clampf(v[0], 0.0, 0.05)
+    walk(mut z, dt, v[1], v[2], v[3])
+    if z.mode == 0 {
+        reach_out(mut z, v[3], v[4])
+        z.gather = if v[5] > 0.5 { 1 } else { 0 }
+    } else {
+        drive_rake(mut z, dt, v[3], v[4])
+    }
     1
+}
+
+// what the camera and the rake model need to be drawn
+@export("zen_view")
+pub fn zen_view(z: Zen, mut out: [f32]) -> u32 {
+    if out.len() < 7 { return 0 }
+    out[0] = z.player_x
+    out[1] = z.player_z
+    out[2] = z.rake_x
+    out[3] = z.rake_z
+    out[4] = z.rake_angle
+    out[5] = z.rake_lift
+    out[6] = z.rake_down.to_f32()
+    7
+}
+
+// Shared dimensions, so the page draws exactly what is simulated. Needs no state.
+@export("zen_layout")
+pub fn zen_layout(mut out: [f32]) -> u32 {
+    if out.len() < 36 { return 0 }
+    out[0] = ROOM_X
+    out[1] = ROOM_Z
+    out[2] = ROOM_Y
+    out[3] = PIT_X
+    out[4] = PIT_Z0
+    out[5] = PIT_Z1
+    out[6] = PIT_WALL
+    out[7] = PIT_H
+    out[8] = EYE
+    out[9] = INST.to_f32()
+    out[10] = GRID_W.to_f32()
+    out[11] = GRID_H.to_f32()
+    out[12] = SAND_CW
+    out[13] = SAND_H
+    out[14] = TINE_P
+    out[15] = STONE_N.to_f32()
+    let i: u32 = 0
+    while i < STONE_N {
+        out[16 + i * 3] = stone_x(i)
+        out[17 + i * 3] = stone_z(i)
+        out[18 + i * 3] = stone_r(i)
+        i = i + 1
+    }
+    36
+}
+
+@export("zen_place")
+pub fn zen_place(mut z: Zen, x: f32, zz: f32) -> u32 {
+    z.player_x = x
+    z.player_z = zz
+    1
+}
+
+@export("zen_rake")
+pub fn zen_rake(mut z: Zen) -> u32 {
+    if z.mode != 1 { return 0 }
+    z.rake_down = 1 - z.rake_down
+    z.anchor_x = z.rake_x
+    z.anchor_z = z.rake_z
+    z.rake_down
 }
 
 @export("zen_drop")
 pub fn zen_drop(mut z: Zen) -> u32 {
     if z.mode != 0 { return 0 }
     drop_carry(mut z)
-}
-
-@export("zen_stroke")
-pub fn zen_stroke(mut z: Zen, pts: [f32]) -> u32 {
-    apply_stroke(mut z, pts)
 }
 
 @export("zen_copy_balls")
@@ -188,6 +250,17 @@ fn init_state(mut z: Zen, tier: u32, mode: u32, seed: u32) -> u32 {
     z.alpha = 1.0
     z.time = 0.0
     z.smooth = 0
+    z.gather = 0
+    z.player_moving = 0
+    z.rake_down = 0
+    z.player_x = if z.mode == 1 { 0.15 } else { 0.0 }
+    z.player_z = if z.mode == 1 { 2.35 } else { PLAYER_START_Z }
+    z.rake_x = 0.2
+    z.rake_z = 0.8
+    z.rake_angle = 0.0
+    z.rake_lift = 0.13
+    z.anchor_x = 0.2
+    z.anchor_z = 0.8
     if z.mode == 1 {
         z.n = 0
         z.carried = 0

@@ -14,6 +14,11 @@ uniform int uScene;          // 0 ball room, 1 garden
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uFogStart;
+uniform vec2 uRoom;          // half width, half depth
+uniform vec3 uPit;           // half width, far edge, near edge
+uniform vec2 uBed;           // sand half width, half depth
+uniform float uSandY;
+uniform vec2 uPool;          // centre of the fountain basin
 uniform vec4 uLamps[2];      // y, z, half length, unused
 
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -191,7 +196,7 @@ void main(){
   } else if (vMat == 18) {
     alb = lin(112.0, 148.0, 58.0) * (0.75 + 0.5 * vnoise(vec2(p.x * 40.0, p.y * 3.0))); trans = 0.5; rough = 0.45;
   } else if (vMat == 24) {     // still water with spreading ripples
-    float d = distance(p.xz, vec2(2.9 - 0.47 * 1.35, -2.52));
+    float d = distance(p.xz, uPool);
     vec3 wn = normalize(vec3(sin(d * 70.0 - uTime * 6.0) * 0.12, 1.0, sin(p.x * 34.0 + uTime * 2.1) * 0.06));
     vec3 v = normalize(uEye - p);
     float fres = 0.04 + 0.96 * pow(1.0 - max(dot(wn, v), 0.0), 4.0);
@@ -217,10 +222,10 @@ void main(){
   if (uScene == 0) {
     // soft occlusion where surfaces meet the floor and in the corners
     if (vMat <= 2 || vMat == 6) {
-      vec2 d = vec2(4.5, 5.0) - abs(p.xz);
+      vec2 d = uRoom - abs(p.xz);
       if (vMat == 0 || vMat == 2) ao *= mix(0.62, 1.0, smoothstep(0.0, 0.5, min(d.x, d.y)));
       if (vMat == 1) ao *= mix(0.62, 1.0, smoothstep(0.0, 0.5, p.y)) * mix(0.66, 1.0, smoothstep(0.0, 0.7, max(d.x, d.y)));
-      if (vMat == 6) ao *= mix(0.45, 1.0, smoothstep(0.0, 0.35, min(1.9 - abs(p.x), min(p.z + 4.4, -1.6 - p.z))));
+      if (vMat == 6) ao *= mix(0.45, 1.0, smoothstep(0.0, 0.35, min(uPit.x - abs(p.x), min(p.z - uPit.y, uPit.z - p.z))));
     }
     if (vMat == 3 || vMat == 9) ao *= mix(0.55, 1.0, smoothstep(0.0, 0.22, p.y));
   }
@@ -282,11 +287,12 @@ export const VS_SAND = HEAD + `
 layout(location=0) in vec2 aUv;
 uniform mat4 uViewProj;
 uniform highp sampler2D uHeight;
+uniform vec2 uBed;
 out vec3 vP;
 out vec2 vUv;
 void main(){
   float h = textureLod(uHeight, aUv, 0.0).r;
-  vec3 wp = vec3((aUv.x - 0.5) * 5.12, h, (aUv.y - 0.5) * 3.84);
+  vec3 wp = vec3((aUv.x - 0.5) * 2.0 * uBed.x, h, (aUv.y - 0.5) * 2.0 * uBed.y);
   vP = wp; vUv = aUv;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }`;
@@ -298,7 +304,7 @@ uniform highp sampler2D uHeight;
 uniform vec4 uStones[5];
 out vec4 o;
 void main(){
-  vec2 t = 1.0 / vec2(512.0, 384.0);
+  vec2 t = 1.0 / vec2(textureSize(uHeight, 0));
   float h = texture(uHeight, vUv).r;
   float hl = texture(uHeight, vUv - vec2(t.x, 0.0)).r, hr = texture(uHeight, vUv + vec2(t.x, 0.0)).r;
   float hu = texture(uHeight, vUv - vec2(0.0, t.y)).r, hd = texture(uHeight, vUv + vec2(0.0, t.y)).r;
@@ -310,12 +316,12 @@ void main(){
   float g = hash21(floor(vP.xz * 230.0));
   vec3 alb = vec3(0.60, 0.52, 0.39) * (0.78 + 0.36 * g) * (0.95 + 0.1 * fbm(vP.xz * 2.5));
   if (g > 0.965) alb *= 0.55;
-  float ao = clamp(1.0 + (h - 0.043) * 34.0, 0.52, 1.08);
+  float ao = clamp(1.0 + (h - uSandY - 0.003) * 34.0, 0.52, 1.08);
   for (int i = 0; i < 5; i++) {
     float d = distance(vP.xz, uStones[i].xy) - uStones[i].z;
     ao *= mix(0.45, 1.0, smoothstep(-0.02, 0.17, d));
   }
-  vec2 edge = vec2(2.56, 1.92) - abs(vP.xz);
+  vec2 edge = uBed - abs(vP.xz);
   ao *= mix(0.65, 1.0, smoothstep(0.0, 0.09, min(edge.x, edge.y)));
   vec3 col = shade(vP, n, alb, 0.8, ao, 0.0);
   // mica glints
