@@ -124,6 +124,9 @@ void main(){
   // breeze through the maple and bamboo leaves
   if ((vMat == 17 && aPos.y > 0.5) || (vMat == 18 && aPos.y > 1.6))
     wp.x += sin(uTime * 1.1 + aPos.x * 2.3 + aPos.z * 3.1 + aPos.y * 1.7) * (vMat == 17 ? 0.018 : 0.028);
+  if (vMat == 27 || vMat == 28)
+    wp.x += sin(uTime * 0.8 + aPos.x * 0.9 + aPos.z * 1.3) * 0.018 * clamp(aPos.y - 0.8, 0.0, 2.5)
+          + sin(uTime * 2.7 + aPos.x * 11.0 + aPos.y * 7.0) * 0.006;
   vP = wp.xyz; vL = aPos; vN = mat3(uModel) * aNrm;
   gl_Position = uViewProj * wp;
 }`;
@@ -218,6 +221,20 @@ void main(){
   } else if (vMat == 26) {     // falling water
     float run = vnoise(vec2(p.y * 55.0 + uTime * 9.0, (p.x + p.z) * 90.0));
     emit = (vec3(0.34, 0.48, 0.58) + vec3(0.5) * smoothstep(0.55, 0.9, run)) * (uAmbSky * 1.6 + uSunCol * 0.16 + 0.05);
+  } else if (vMat == 27 || vMat == 28) {   // tree leaves and needles
+    float tree = vnoise(p.xz * 0.55);                     // each tree its own green
+    float leafy = hash21(floor(p.xz * 17.0) + floor(p.y * 17.0));
+    alb = vMat == 27 ? mix(lin(50.0, 90.0, 38.0), lin(124.0, 142.0, 48.0), smoothstep(0.25, 0.75, tree))
+                     : mix(lin(30.0, 66.0, 48.0), lin(62.0, 98.0, 50.0), smoothstep(0.25, 0.75, tree));
+    alb *= 0.7 + 0.65 * leafy;
+    ao = mix(0.55, 1.0, smoothstep(0.6, 3.2, p.y));
+    trans = vMat == 27 ? 0.55 : 0.2; rough = 0.62;
+  } else if (vMat == 30) {     // the shaded heart of a crown
+    alb = lin(40.0, 70.0, 34.0) * (0.75 + 0.5 * vnoise(p.xz * 17.0 + p.y * 13.0));
+    ao = mix(0.55, 1.0, smoothstep(0.6, 3.2, p.y)); trans = 0.3;
+  } else if (vMat == 29) {     // wooded ridges far off
+    vec2 q = vec2(atan(p.z, p.x) * 40.0, p.y * 3.0);
+    alb = mix(lin(34.0, 58.0, 44.0), lin(70.0, 92.0, 52.0), fbm(q)) * (0.75 + 0.5 * vnoise(q * 4.0));
   } else if (vMat == 25) {     // paper screens, warmly lit from within
     alb = lin(226.0, 214.0, 188.0) * (0.95 + 0.08 * vnoise(p.xy * 90.0));
     emit = mix(vec3(0.05, 0.036, 0.02), vec3(0.95, 0.52, 0.20), uNight);
@@ -247,6 +264,8 @@ void main(){
   if (vMat == 25) col += shade(p, n, alb, rough, ao, trans);
   else if (vMat != 5 && vMat != 21 && vMat != 24 && vMat != 26) col = shade(p, n, alb, rough, ao, trans);
   if (vMat == 2) col += alb * 0.045;
+  // far ridges fade into the colour of the air, cool and pale
+  if (vMat == 29) col = mix(col, mix(uFog, uZenith, 0.6) * 0.75, clamp(length(p.xz) / 55.0, 0.0, 0.6));
   o = vec4(col, 1.0);
 }`;
 

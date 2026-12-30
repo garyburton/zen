@@ -91,6 +91,16 @@ async function main() {
     await open('?mode=1&probe=1'); await shot('z_touch_sand');
   }
   const cx = W / 2, cy = H / 2;
+  if (which === 'trees') {
+    for (const [name, hour] of [['noon', 12], ['gold', 17.8]]) {
+      await open(`?mode=1&nolock=1&probe=1&hour=${hour}`);
+      for (const [view, yaw] of [['back', 0], ['left', 1.3], ['right', -1.1]]) {
+        await js(`window.__zen.place({ x: 0, z: 1.6, yaw: ${yaw}, pitch: -0.08 })`);
+        await sleep(5000);
+        await shot(`z_trees_${name}_${view}`);
+      }
+    }
+  }
   if (which === 'day') {
     for (const [name, hour] of [['dawn', 6.3], ['noon', 12], ['gold', 17.8], ['sunset', 18.7], ['night', 23]].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(',').includes(n))) {
       await open(`?mode=1&nolock=1&probe=1&hour=${hour}`);

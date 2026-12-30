@@ -4,7 +4,7 @@ import { sub, add, scale, cross, norm } from './math.js';
 export const M = {
   CARPET: 0, WALL: 1, CEIL: 2, VINYL: 3, METAL: 4, LAMP: 5, PITMAT: 6, DOOR: 7, CLOUD: 8, VINYL2: 9,
   CEDAR: 10, PLASTER: 11, TILE: 12, MOSS: 13, ROCK: 14, LANTERN: 15, BARK: 16, LEAF: 17, BAMBOO: 18,
-  RAKEWOOD: 19, PLANK: 20, GLOW: 21, PATH: 22, SHRUB: 23, WATER: 24, SHOJI: 25, STREAM: 26,
+  RAKEWOOD: 19, PLANK: 20, GLOW: 21, PATH: 22, SHRUB: 23, WATER: 24, SHOJI: 25, STREAM: 26, BROAD: 27, NEEDLE: 28, HILL: 29, CORE: 30,
 };
 
 export class Mesh {
@@ -234,13 +234,6 @@ export function buildGarden() {
       if (s > 2) for (let k = 0; k < 7; k++) leaf(g, [b[0] + (rand() - 0.5) * 0.5, b[1] + (rand() - 0.5) * 0.3, z + (rand() - 0.5) * 0.5], 0.13, 0.026, M.BAMBOO);
     }
   }
-  // trees beyond the side walls
-  for (let i = 0; i < 34; i++) {
-    const side = i % 2 ? 1 : -1;
-    g.blob([side * (6.6 + rand() * 2.2), 0.8 + rand() * 0.9, -5 + (i >> 1) * 0.75 + rand() * 0.5], 0.8 + rand() * 0.5, 1.0 + rand() * 0.8, 0.8, M.SHRUB, 0.14, i + 40, 3);
-  }
-  // distant tree line
-  for (let i = 0; i < 26; i++) g.blob([-11 + i * 0.9 + rand() * 0.4, 0.5 + rand() * 0.7, -8.4 - rand() * 1.6], 0.8 + rand() * 0.5, 0.9 + rand() * 0.8, 0.7, M.SHRUB, 0.14, i, 3);
   // fallen leaves
   for (let i = 0; i < 150; i++) {
     const x = (rand() - 0.5) * 9, z = -2.8 + rand() * 6;
@@ -248,6 +241,95 @@ export function buildGarden() {
     leaf(g, [x, z > Z + 0.2 ? 0.02 : 0.03, z], 0.05, 0.035, M.LEAF, true);
   }
   return g.data();
+}
+
+// ---- the woodland beyond the walls ------------------------------------------
+// Three kinds of tree made of many small leaves. Each leaf is lit by the direction it
+// sits from its clump's centre, so a crown shades like a soft volume and not a ball.
+export function buildTrees() {
+  seedState = 4242;
+  const g = new Mesh();
+  const spot = (x, z) => {
+    const s = 0.8 + rand() * 0.45, k = rand();
+    if (k < 0.36) cedar(g, x, z, s); else if (k < 0.74) broadleaf(g, x, z, s); else pine(g, x, z, s);
+  };
+  // behind the back wall, two staggered rows; the maples and bamboo keep their places
+  for (let x = 0.2; x <= 11; x += 1.55) if (Math.abs(x - 3.4) > 1.3) spot(x + rand() * 0.6, -5.6 - rand() * 1.2);
+  for (let x = -11; x <= 11; x += 1.7) spot(x + rand() * 0.8, -8.4 - rand() * 2.2);
+  for (const side of [-1, 1]) for (let z = -4.6; z <= 8; z += 1.75) spot(side * (6.9 + rand() * 1.9), z + rand() * 0.7);
+  for (let x = -6; x <= 6; x += 2) spot(x + rand(), 7.6 + rand() * 1.6);
+  hills(g, 17, 1.3, 2.4, 1);
+  hills(g, 27, 3.2, 4.0, 2);
+  return g.data();
+}
+
+function sprig(g, centre, p, len, wid, m, lift = 0.45) {
+  const n = norm(add(norm(sub(p, centre)), [0, lift, 0]));
+  const a = rand() * Math.PI * 2;
+  const u = norm([Math.cos(a), (rand() - 0.5) * 1.1, Math.sin(a)]);
+  const v = norm(cross(u, n));
+  g.quad(add(p, scale(u, -len)), add(p, scale(v, -wid)), add(p, scale(u, len)), add(p, scale(v, wid)), m, n);
+}
+
+// an ellipsoid of leaves, thickest near its skin
+function clump(g, c, rx, ry, rz, count, len, wid, m, lift) {
+  for (let i = 0; i < count; i++) {
+    const th = rand() * Math.PI * 2, y = 2 * rand() - 1, ring = Math.sqrt(1 - y * y), k = 0.55 + 0.5 * Math.sqrt(rand());
+    sprig(g, c, [c[0] + Math.cos(th) * ring * rx * k, c[1] + y * ry * k, c[2] + Math.sin(th) * ring * rz * k], len, wid, m, lift);
+  }
+}
+
+function broadleaf(g, x, z, s) {
+  const fork = [x + (rand() - 0.5) * 0.3, 1.25 * s, z];
+  g.tube([x, -0.1, z], fork, 0.14 * s, 0.09 * s, M.BARK, 8, false);
+  const top = 2.5 * s;
+  for (const [dx, dy, dz, r] of [[0, 0.35, 0, 0.82], [-0.7, -0.25, 0.15, 0.6], [0.72, -0.15, -0.1, 0.62], [0.1, -0.35, 0.6, 0.55], [-0.15, -0.2, -0.65, 0.55], [0.3, 0.85, 0.15, 0.5]]) {
+    const c = [x + dx * s, top + dy * s, z + dz * s];
+    g.tube(fork, c, 0.045 * s, 0.012 * s, M.BARK, 5, false);
+    clump(g, c, r * s * 0.55, r * s * 0.45, r * s * 0.55, Math.round(120 * r), 0.11 * s, 0.065 * s, M.CORE, 0.2);
+    clump(g, c, r * s, r * s * 0.8, r * s, Math.round(330 * r), 0.082 * s, 0.047 * s, M.BROAD, 0.45);
+  }
+}
+
+// Japanese cedar: a tall dark cone of drooping tiers
+function cedar(g, x, z, s) {
+  const h = (3.4 + rand() * 1.4) * s;
+  g.tube([x, -0.1, z], [x, h * 0.92, z], 0.12 * s, 0.02, M.BARK, 7, false);
+  const tiers = 16;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1), y = 0.7 * s + t * (h - 0.75 * s), r = (1 - t) * 0.85 * s + 0.13;
+    clump(g, [x, y, z], r * 0.55, 0.2 * s, r * 0.55, Math.round(12 + r * 40), 0.13 * s, 0.06 * s, M.CORE, 0.3);
+    clump(g, [x + (rand() - 0.5) * 0.12, y, z + (rand() - 0.5) * 0.12], r, 0.26 * s, r, Math.round(30 + r * 95), 0.1 * s, 0.03 * s, M.NEEDLE, 0.7);
+  }
+}
+
+// garden pine: a leaning, crooked trunk carrying flat cloud-like pads
+function pine(g, x, z, s) {
+  const lean = (rand() - 0.5) * 1.1;
+  const trunk = [[x, -0.1, z], [x + lean * 0.45 * s, 1.0 * s, z + 0.1], [x + lean * 0.2 * s, 1.9 * s, z - 0.08], [x + lean * 0.75 * s, 2.8 * s, z]];
+  for (let i = 0; i < 3; i++) g.tube(trunk[i], trunk[i + 1], (0.15 - i * 0.035) * s, (0.115 - i * 0.035) * s, M.BARK, 8, false);
+  const pads = [[1, -0.95, 0.2, 0.62], [1, 0.8, 0.55, 0.5], [2, 0.9, 0.05, 0.65], [2, -0.65, 0.4, 0.48], [3, 0.05, 0.2, 0.7]];
+  for (const [at, dx, dy, r] of pads) {
+    const c = [trunk[at][0] + dx * s, trunk[at][1] + dy * s, trunk[at][2] + (rand() - 0.5) * 0.7 * s];
+    g.tube(trunk[at], [c[0], c[1] - 0.08, c[2]], 0.04 * s, 0.015, M.BARK, 5, false);
+    clump(g, c, r * s * 0.65, 0.1 * s, r * s * 0.55, Math.round(110 * r), 0.1 * s, 0.045 * s, M.CORE, 0.6);
+    clump(g, c, r * s, 0.22 * s, r * s * 0.85, Math.round(260 * r), 0.1 * s, 0.022 * s, M.NEEDLE, 0.9);
+  }
+}
+
+// distant wooded ridges, left to the haze to soften
+function hills(g, radius, low, rise, seed) {
+  const steps = 620;
+  const height = (i) => {
+    const a = (i % steps) / steps * Math.PI * 2, cx = Math.cos(a) * 3.2 + seed * 7, cz = Math.sin(a) * 3.2;
+    return low + rise * noise3(cx, seed, cz) + 0.5 * noise3(cx * 5, seed, cz * 5) + 0.28 * noise3(cx * 22, seed, cz * 22)
+      + (i % 3 === 1 ? 0.1 + 0.22 * noise3(cx * 41, seed, cz * 41) : 0); // tree tops along the crest
+  };
+  const at = (i, y) => { const a = i / steps * Math.PI * 2; return [Math.cos(a) * radius, y, Math.sin(a) * radius]; };
+  for (let i = 0; i < steps; i++) {
+    const a = i / steps * Math.PI * 2;
+    g.quad(at(i, -0.5), at(i + 1, -0.5), at(i + 1, height(i + 1)), at(i, height(i)), M.HILL, [-Math.cos(a) * 0.7, 0.7, -Math.sin(a) * 0.7]);
+  }
 }
 
 function leaf(g, c, len, wid, m, flat = false) {

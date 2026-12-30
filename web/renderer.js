@@ -1,7 +1,7 @@
 // WebGL2 renderer: shadow map, multisampled HDR target, bloom, filmic composite.
 import * as S from './shaders.js';
 import { mul, perspective, ortho, lookAt, norm, sub, cross, scale } from './math.js';
-import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildWalls, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, ROOM, BED, M } from './geometry.js';
+import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildWalls, buildTrees, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, ROOM, BED, M } from './geometry.js';
 
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const QUALITY = [
@@ -32,7 +32,7 @@ export class Renderer {
       fly: this.program(S.VS_FLY, S.FS_FLY),
     };
     const room = buildRoom();
-    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()), house: this.mesh(buildHouse()), walls: this.mesh(buildWalls()), rocker: this.mesh(buildRocker()), pour: this.mesh(buildPour()) };
+    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()), house: this.mesh(buildHouse()), walls: this.mesh(buildWalls()), trees: this.mesh(buildTrees()), rocker: this.mesh(buildRocker()), pour: this.mesh(buildPour()) };
     this.emptyVao = gl.createVertexArray();
     // instance streams by distance (near, mid, far) plus everything for the shadow map
     this.batches = [0, 1, 2, 3].map(() => ({ buf: gl.createBuffer(), vao: null, indices: 0, count: 0, data: new Float32Array(0) }));
@@ -371,7 +371,10 @@ export class Renderer {
       gl.disable(gl.CULL_FACE);
     } else {
       this.drawMesh(meshProg, this.meshes.garden, IDENTITY, o, vp, lvp, depthOnly);
-      if (!depthOnly) this.drawMesh(meshProg, this.meshes.walls, IDENTITY, o, vp, lvp, false);
+      if (!depthOnly) {
+        this.drawMesh(meshProg, this.meshes.walls, IDENTITY, o, vp, lvp, false);
+        this.drawMesh(meshProg, this.meshes.trees, IDENTITY, o, vp, lvp, false);
+      }
       this.drawMesh(meshProg, this.meshes.rocker, scarerMatrix(o.scarer), o, vp, lvp, depthOnly);
       if (!depthOnly) {
         this.drawMesh(meshProg, this.meshes.house, IDENTITY, o, vp, lvp, false);
