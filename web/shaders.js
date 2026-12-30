@@ -72,7 +72,7 @@ vec3 shade(vec3 p, vec3 n, vec3 albedo, float rough, float ao, float trans){
       vec3 r = reflect(-v, n);
       vec3 p0 = vec3(-lm.z, lm.x, lm.y) - p, seg = vec3(2.0 * lm.z, 0.0, 0.0);
       float rs = dot(r, seg);
-      float t = clamp((dot(r, p0) * rs - dot(p0, seg)) / max(dot(seg, seg) - rs * rs, 1e-4), 0.0, 1.0);
+      float t = clamp((dot(r, p0) * rs - dot(p0, seg)) / max(dot(seg, seg) - rs * rs, 1e-4), 0.38, 0.62);   // short glint, not a painted dash
       vec3 ls = normalize(p0 + seg * t);
       col += lc * ggx(n, v, ls, rough) * max(dot(n, ls), 0.0) * sh * ao * 0.55;
     }
@@ -190,6 +190,19 @@ void main(){
     trans = 0.9; rough = 0.6;
   } else if (vMat == 18) {
     alb = lin(112.0, 148.0, 58.0) * (0.75 + 0.5 * vnoise(vec2(p.x * 40.0, p.y * 3.0))); trans = 0.5; rough = 0.45;
+  } else if (vMat == 24) {     // still water with spreading ripples
+    float d = distance(p.xz, vec2(2.9 - 0.47 * 1.35, -2.52));
+    vec3 wn = normalize(vec3(sin(d * 70.0 - uTime * 6.0) * 0.12, 1.0, sin(p.x * 34.0 + uTime * 2.1) * 0.06));
+    vec3 v = normalize(uEye - p);
+    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(wn, v), 0.0), 4.0);
+    emit = mix(vec3(0.015, 0.04, 0.035), vec3(0.5, 0.62, 0.75), fres + 0.08)
+         + vec3(1.0, 0.85, 0.6) * pow(max(dot(reflect(-v, wn), uSunDir), 0.0), 60.0) * 2.0;
+  } else if (vMat == 26) {     // falling water
+    float run = vnoise(vec2(p.y * 55.0 + uTime * 9.0, (p.x + p.z) * 90.0));
+    emit = vec3(0.34, 0.48, 0.58) + vec3(0.5) * smoothstep(0.55, 0.9, run);
+  } else if (vMat == 25) {     // paper screens, warmly lit from within
+    alb = lin(226.0, 214.0, 188.0) * (0.95 + 0.08 * vnoise(p.xy * 90.0));
+    emit = vec3(0.09, 0.065, 0.035);
   } else if (vMat == 21) {
     emit = vec3(1.0, 0.56, 0.2) * (2.1 + 0.25 * sin(uTime * 2.3) * sin(uTime * 3.7));
   } else if (vMat == 23) {     // clipped shrubs
@@ -213,9 +226,23 @@ void main(){
   }
 
   vec3 col = emit;
-  if (vMat != 5 && vMat != 21) col = shade(p, n, alb, rough, ao, trans);
+  if (vMat == 25) col += shade(p, n, alb, rough, ao, trans);
+  else if (vMat != 5 && vMat != 21 && vMat != 24 && vMat != 26) col = shade(p, n, alb, rough, ao, trans);
   if (vMat == 2) col += alb * 0.045;
   o = vec4(col, 1.0);
+}`;
+
+// ---- garden sky ----------------------------------------------------------
+export const FS_SKY = HEAD + `
+in vec2 vUv;
+out vec4 o;
+uniform vec3 uF, uR, uU, uSunDir;
+void main(){
+  vec3 d = normalize(uF + uR * (vUv.x * 2.0 - 1.0) + uU * (vUv.y * 2.0 - 1.0));
+  vec3 c = mix(vec3(0.62, 0.60, 0.55), vec3(0.20, 0.33, 0.60), smoothstep(0.0, 0.55, d.y));
+  float s = max(dot(d, uSunDir), 0.0);
+  c += vec3(1.0, 0.72, 0.42) * (pow(s, 8.0) * 0.25 + pow(s, 400.0) * 3.0);
+  o = vec4(c, 1.0);
 }`;
 
 // ---- balls ------------------------------------------------------------------

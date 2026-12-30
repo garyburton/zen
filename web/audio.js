@@ -54,9 +54,95 @@ export class ZenAudio {
     rk.connect(hp); hp.connect(bp1); hp.connect(bp2); bp1.connect(gm1); bp2.connect(gm2);
     gm1.connect(this.rakeGain); gm2.connect(this.rakeGain); this.rakeGain.connect(this.master); rk.start();
     this.rakeLow = gm1;
+    this.setMode(this.mode);
   }
 
-  setMode(mode) { this.mode = mode; }
+  setMode(mode) {
+    this.mode = mode;
+    // hush the drone in the garden so the water can be heard
+    if (this.droneGain) this.droneGain.gain.setTargetAtTime(mode === 1 ? 0.035 : 0.1, this.ctx.currentTime, 0.4);
+  }
+
+  // Trickling water: a soft hiss of the stream plus a random patter of little drops.
+  water(level, pan) {
+    const ctx = this.ctx; if (!ctx) return;
+    const t = ctx.currentTime;
+    if (!this.waterGain) {
+      if (!level) return;
+      this.waterGain = ctx.createGain(); this.waterGain.gain.value = 0;
+      this.waterPan = ctx.createStereoPanner();
+      this.waterGain.connect(this.waterPan); this.waterPan.connect(this.master);
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 2400; band.Q.value = 0.9;
+      const hiss = ctx.createGain(); hiss.gain.value = 0.055;
+      // slow wobble so the stream never sounds like static
+      for (const [f, depth] of [[0.9, 420], [2.7, 260]]) {
+        const lfo = ctx.createOscillator(); lfo.frequency.value = f;
+        const g = ctx.createGain(); g.gain.value = depth; lfo.connect(g); g.connect(band.frequency); lfo.start();
+      }
+      src.connect(band); band.connect(hiss); hiss.connect(this.waterGain); src.start();
+      this.nextDrip = t;
+    }
+    this.waterGain.gain.setTargetAtTime(level, t, 0.15);
+    this.waterPan.pan.setTargetAtTime(pan, t, 0.1);
+    if (!level) { this.nextDrip = t; return; }
+    if (this.nextDrip < t - 0.2) this.nextDrip = t;
+    while (this.nextDrip < t + 0.1) {
+      this.blip(this.waterGain, this.nextDrip, 480 + Math.random() ** 2 * 1300, 0.02 + Math.random() * 0.045, 0.03 + Math.random() * 0.05);
+      this.nextDrip += 0.03 + Math.random() * 0.11;
+    }
+  }
+
+  // one water bubble: a short sine that rises in pitch
+  blip(out, t, freq, level, len) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 1.7, t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + len + 0.02);
+  }
+
+  burst(out, t, type, freq, q, level, len) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(f); f.connect(g); g.connect(out); src.start(t, Math.random()); src.stop(t + len + 0.02);
+  }
+
+  panned(pan) {
+    const p = this.ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.master); return p;
+  }
+
+  // the tube empties into the basin
+  splash(level, pan) {
+    const ctx = this.ctx; if (!ctx) return;
+    const t = ctx.currentTime, out = this.panned(pan);
+    this.burst(out, t, 'bandpass', 1300, 0.7, 0.09 * level, 0.7);
+    for (let i = 0; i < 22; i++) this.blip(out, t + Math.random() * 0.6, 350 + Math.random() * 900, (0.02 + Math.random() * 0.03) * level, 0.05 + Math.random() * 0.06);
+  }
+
+  // hollow bamboo striking stone
+  clack(level, pan) {
+    const ctx = this.ctx; if (!ctx) return;
+    const out = this.panned(pan);
+    for (const [when, k] of [[0, 1], [0.17, 0.18]]) {
+      const t = ctx.currentTime + when;
+      this.burst(out, t, 'bandpass', 1900, 1.2, 0.5 * level * k, 0.025);
+      for (const [f, a, d] of [[392, 0.34, 0.22], [604, 0.16, 0.14], [1130, 0.1, 0.07]]) {
+        const o = ctx.createOscillator(); o.frequency.setValueAtTime(f * 1.04, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(a * level * k, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.02);
+      }
+    }
+  }
+
+  rakeSet(down) {
+    const ctx = this.ctx; if (!ctx) return;
+    this.burst(this.master, ctx.currentTime, 'bandpass', down ? 900 : 1600, 0.8, down ? 0.1 : 0.05, down ? 0.16 : 0.1);
+  }
 
   setVolume(v) { this.vol = v; if (this.ctx) this.master.gain.setTargetAtTime(this.paused ? v * 0.25 : v, this.ctx.currentTime, 0.1); }
   setPaused(p) { this.paused = p; if (this.ctx) this.master.gain.setTargetAtTime(p ? this.vol * 0.25 : this.vol, this.ctx.currentTime, 0.2); }
@@ -112,22 +198,6 @@ export class ZenAudio {
     g.connect(delay); delay.connect(dlp); dlp.connect(fb); fb.connect(delay); dlp.connect(wet); wet.connect(this.master);
   }
 
-  pourBurst(count) {
-    const ctx = this.ctx; if (!ctx) return;
-    const t = ctx.currentTime;
-    const src = ctx.createBufferSource(); src.buffer = this.noise;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
-    bp.frequency.setValueAtTime(400, t); bp.frequency.exponentialRampToValueAtTime(1200, t + 0.6);
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.07, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
-    src.connect(bp); bp.connect(g); g.connect(this.master);
-    src.start(t); src.stop(t + 0.8);
-    const n = Math.min(12, Math.ceil(count / 4));
-    for (let i = 0; i < n; i++) {
-      setTimeout(() => this.ping(0.05 + Math.random() * 0.05, 180 + Math.random() * 240, (Math.random() - 0.5) * 0.6), i * 25);
-    }
-  }
-
   // called each frame with the wasm audio pull
   update(a, dt) {
     const ctx = this.ctx; if (!ctx) return;
@@ -138,7 +208,6 @@ export class ZenAudio {
         const n = Math.min(3, Math.ceil(impacts));
         for (let i = 0; i < n; i++) this.ping(0.025 + Math.min(0.09, energy * 0.02), 180 + Math.random() * 240, (Math.random() - 0.5) * 0.7);
       }
-      if (pourCount > 5) this.pourBurst(pourCount);
       // a soft rising tick as each ball lands in your arms
       if (picks > 0 && t - (this.lastPick || 0) > 0.045) { this.lastPick = t; this.ping(0.035, 420 + Math.random() * 260, (Math.random() - 0.5) * 0.4); }
       const roll = Math.max(0, Math.min(1, (meanSpeed - 0.15) / 1.2));

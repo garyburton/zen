@@ -26,7 +26,7 @@ export async function createZen(url) {
       f32(inputPtr, 10).set(values);
       e.zen_input(statePtr, inputPtr, 10);
     },
-    pour(x, y, z) { return e.zen_throw(statePtr, x, y, z) >>> 0; },
+    drop() { return e.zen_drop(statePtr) >>> 0; },
     stroke(pts) {
       const n = Math.min(pts.length / 3, 64);
       if (n < 2) return 0;

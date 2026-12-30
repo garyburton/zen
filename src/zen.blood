@@ -65,12 +65,7 @@ pub struct Zen {
     hold_y: f32
     hold_z: f32
     fill: f32
-    released: u32
-    poured: u32
     settling: u32
-    throw_x: f32
-    throw_y: f32
-    throw_z: f32
     audio_impact: f32
     audio_energy: f32
     audio_pour: f32
@@ -92,6 +87,7 @@ pub struct Zen {
     flags: [u8; 2600] = [0; 2600]
     still: [u8; 2600] = [0; 2600]
     fly: [u8; 2600] = [0; 2600]
+    slot: [u8; 2600] = [0; 2600]
     colour: [u8; 2600] = [0; 2600]
     cell_of: [u32; 2600] = [0; 2600]
     order: [u16; 2600] = [0; 2600]
@@ -139,10 +135,10 @@ pub fn zen_input(mut z: Zen, v: [f32]) -> u32 {
     1
 }
 
-@export("zen_throw")
-pub fn zen_throw(mut z: Zen, x: f32, y: f32, zz: f32) -> u32 {
+@export("zen_drop")
+pub fn zen_drop(mut z: Zen) -> u32 {
     if z.mode != 0 { return 0 }
-    throw_carry(mut z, x, y, zz)
+    drop_carry(mut z)
 }
 
 @export("zen_stroke")

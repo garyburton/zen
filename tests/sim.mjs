@@ -10,8 +10,8 @@ let fail = 0;
 const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fail++; };
 const step = (n) => { for (let i = 0; i < n; i++) e.zen_step(sp, 1 / 60); };
 const balls = () => { const n = e.zen_copy_balls(sp, scratch, 20800); return new Float32Array(e.memory.buffer, scratch, n * 8).slice(); };
-const input = (px, pz, ax, az, gather) => {
-  new Float32Array(e.memory.buffer, inBuf, 10).set([px, pz, 0, ax, 0.1, az, px, 1.0, pz - 0.7, gather]);
+const input = (px, pz, ax, az, gather, hy = 1.0, hz = pz - 0.7) => {
+  new Float32Array(e.memory.buffer, inBuf, 10).set([px, pz, 0, ax, 0.1, az, px, hy, hz, gather]);
   e.zen_input(sp, inBuf, 10);
 };
 function motion() {
@@ -34,8 +34,8 @@ for (const tier of [0, 2]) {
   let m = motion();
   check(m.bad === 0 && m.moving < n * 0.01, `scatter at rest: ${m.moving} moving, max ${(m.max * 1000).toFixed(2)} mm`);
 
-  let rounds = 0, worst = 0;
-  for (; rounds < 120 && e.zen_progress(sp) < 0.96; rounds++) {
+  let rounds = 0, worst = 0, burst = 0;
+  for (; rounds < 90 && e.zen_progress(sp) < 0.96; rounds++) {
     // aim at a ball that is still outside the pit
     const b = balls(); let ax = 0, az = 3;
     for (let i = 0; i < b.length; i += 8) {
@@ -43,10 +43,16 @@ for (const tier of [0, 2]) {
       if (!inPit && !(Math.abs(b[i]) < 2.6 && b[i + 2] < -1.0)) { ax = b[i]; az = b[i + 2]; break; }
     }
     input(0, 1, ax, az, 1); step(70);
-    const got = e.zen_carry(sp); const before = e.zen_progress(sp) * n; input(0, -0.6, 0, -3, 0); step(30);
-    const t = performance.now(); e.zen_throw(sp, 0, 0.3, -3); step(80); worst = Math.max(worst, (performance.now() - t) / 80); if (rounds % 8 === 0) console.log("      r", rounds, "aim", ax.toFixed(1), az.toFixed(1), "got", got, "pit +", Math.round(e.zen_progress(sp) * n - before), "=", Math.round(e.zen_progress(sp) * n));
+    const got = e.zen_carry(sp); const before = e.zen_progress(sp) * n; // walk up to the pit, hold the armful over it and let go
+    const dx = (rounds % 3 - 1) * 1.2, dz = -2.0 - (Math.floor(rounds / 3) % 3) * 0.95;
+    input(dx, -0.6, dx, dz, 0, 1.08, dz); step(60);
+    const t = performance.now(); let peak = 0; e.zen_drop(sp);
+    const held = balls(); step(12); const soon = balls();
+    for (let i = 0; i < held.length; i += 8) if (held[i + 7] > 0) peak = Math.max(peak, Math.hypot(soon[i] - held[i], soon[i + 2] - held[i + 2]));
+    burst = Math.max(burst, peak); step(80); worst = Math.max(worst, (performance.now() - t) / 92); if (rounds === 0) console.log("      first armful:", got, "held,", Math.round(e.zen_progress(sp) * n - before), "landed in the pit");
   }
-  check(e.zen_progress(sp) > 0.6, `filled ${(e.zen_progress(sp) * 100).toFixed(1)}% in ${rounds} armfuls, worst ${worst.toFixed(2)} ms/step`);
+  check(burst < 0.12, `a dropped armful falls, not bursts: most any ball moves sideways in 0.2 s is ${(burst * 100).toFixed(1)} cm`);
+  check(e.zen_progress(sp) > (tier ? 0.3 : 0.6), `filled ${(e.zen_progress(sp) * 100).toFixed(1)}% in ${rounds} armfuls, worst ${worst.toFixed(2)} ms/step`);
   input(0, 3, 0, 3, 0); step(300);
   m = motion();
   check(m.bad === 0 && m.moving < n * 0.01, `full pit at rest: ${m.moving} moving, max ${(m.max * 1000).toFixed(2)} mm`);

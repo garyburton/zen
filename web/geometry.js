@@ -4,7 +4,7 @@ import { sub, add, scale, cross, norm } from './math.js';
 export const M = {
   CARPET: 0, WALL: 1, CEIL: 2, VINYL: 3, METAL: 4, LAMP: 5, PITMAT: 6, DOOR: 7, CLOUD: 8, VINYL2: 9,
   CEDAR: 10, PLASTER: 11, TILE: 12, MOSS: 13, ROCK: 14, LANTERN: 15, BARK: 16, LEAF: 17, BAMBOO: 18,
-  RAKEWOOD: 19, PLANK: 20, GLOW: 21, PATH: 22, SHRUB: 23,
+  RAKEWOOD: 19, PLANK: 20, GLOW: 21, PATH: 22, SHRUB: 23, WATER: 24, SHOJI: 25, STREAM: 26,
 };
 
 export class Mesh {
@@ -201,26 +201,20 @@ export function buildGarden() {
   g.box(-X - 0.075, 0.035, 0, 0.15, 0.13, Z * 2, M.CEDAR, 0.02);
   g.box(X + 0.075, 0.035, 0, 0.15, 0.13, Z * 2, M.CEDAR, 0.02);
   // veranda boards in the foreground
-  for (let i = 0; i < 6; i++) g.box(0, -0.02, Z + 0.34 + i * 0.245, 11, 0.07, 0.232, M.PLANK, 0.008);
-  // earthen wall with posts and a tiled cap
-  const wz = -3.05;
-  g.box(0, 0.55, wz, 12, 1.1, 0.16, M.PLASTER);
-  g.box(0, 0.09, wz + 0.1, 12, 0.18, 0.08, M.ROCK);
-  for (let x = -6; x <= 6; x += 2) g.box(x, 0.57, wz + 0.09, 0.11, 1.14, 0.05, M.CEDAR, 0.01);
-  g.box(0, 1.13, wz, 12, 0.07, 0.26, M.CEDAR, 0.01);
-  for (let x = -5.95; x <= 6; x += 0.13) {
-    g.tube([x, 1.34, wz], [x, 1.17, wz + 0.24], 0.042, 0.048, M.TILE, 8);
-    g.tube([x, 1.34, wz], [x, 1.17, wz - 0.24], 0.042, 0.048, M.TILE, 8, false);
-  }
-  g.tube([-6, 1.37, wz], [6, 1.37, wz], 0.062, 0.062, M.TILE, 10);
+  for (let i = 0; i < 11; i++) g.box(0, -0.02, Z + 0.34 + i * 0.245, 11, 0.07, 0.232, M.PLANK, 0.008);
+  // earthen walls with posts and tiled caps close the garden on three sides
+  wallRun(g, 'x', -3.05, -5.4, 5.4, 1);
+  wallRun(g, 'z', -5.4, -3.05, 4.7, 1);
+  wallRun(g, 'z', 5.4, -3.05, 4.7, -1);
   // stones set into the gravel, each with a mossy skirt
   STONES.forEach(([x, z, r, h], i) => {
     g.blob([x, BED.y + h * 0.3, z], r * 0.98, h, r * 0.9, M.ROCK, 0.17, 3 + i * 5.3, 4, true);
     g.blob([x, BED.y, z], r * 1.05, 0.06, r * 1.0, M.MOSS, 0.1, 9 + i, 3);
   });
   lantern(g, -3.25, -1.55);
+  fountain(g);
   // clipped azaleas and rocks around the edges
-  for (const [x, z, r] of [[-3.9, -2.5, 0.55], [-3.2, -2.65, 0.36], [2.4, -2.55, 0.4], [3.05, -2.4, 0.56], [3.7, -2.6, 0.38], [-4.3, 0.4, 0.5], [4.2, -0.6, 0.45]]) {
+  for (const [x, z, r] of [[-3.9, -2.5, 0.55], [-3.2, -2.65, 0.36], [1.35, -2.6, 0.36], [4.15, -2.5, 0.56], [4.75, -2.6, 0.38], [4.7, 2.0, 0.42], [-4.7, 2.6, 0.5], [-4.3, 0.4, 0.5], [4.2, -0.6, 0.45]]) {
     g.blob([x, r * 0.42, z], r, r * 0.68, r * 0.85, M.SHRUB, 0.07, x * 3, 4);
   }
   for (const [x, z, r] of [[3.2, -0.9, 0.3], [3.55, -0.65, 0.17], [-3.0, 1.5, 0.2], [0.9, -2.6, 0.2]]) g.blob([x, r * 0.3, z], r, r * 0.7, r * 0.85, M.ROCK, 0.2, z + 11, 3, true);
@@ -236,6 +230,11 @@ export function buildGarden() {
       g.tube(a, b, 0.035, 0.032, M.BAMBOO, 7);
       if (s > 2) for (let k = 0; k < 7; k++) leaf(g, [b[0] + (rand() - 0.5) * 0.5, b[1] + (rand() - 0.5) * 0.3, z + (rand() - 0.5) * 0.5], 0.13, 0.026, M.BAMBOO);
     }
+  }
+  // trees beyond the side walls
+  for (let i = 0; i < 34; i++) {
+    const side = i % 2 ? 1 : -1;
+    g.blob([side * (6.6 + rand() * 2.2), 0.8 + rand() * 0.9, -5 + (i >> 1) * 0.75 + rand() * 0.5], 0.8 + rand() * 0.5, 1.0 + rand() * 0.8, 0.8, M.SHRUB, 0.14, i + 40, 3);
   }
   // distant tree line
   for (let i = 0; i < 26; i++) g.blob([-11 + i * 0.9 + rand() * 0.4, 0.5 + rand() * 0.7, -8.4 - rand() * 1.6], 0.8 + rand() * 0.5, 0.9 + rand() * 0.8, 0.7, M.SHRUB, 0.14, i, 3);
@@ -270,6 +269,102 @@ function maple(g, x, z, s) {
   }
 }
 
+function wallRun(g, axis, at, from, to, face) {
+  const mid = (from + to) / 2, len = to - from;
+  const pt = (u, y, d) => (axis === 'x' ? [u, y, at + d * face] : [at + d * face, y, u]);
+  const box = (u, y, d, su, sy, sd, m, bevel) => {
+    const [x, , z] = pt(u, y, d);
+    g.box(x, y, z, axis === 'x' ? su : sd, sy, axis === 'x' ? sd : su, m, bevel);
+  };
+  box(mid, 0.55, 0, len, 1.1, 0.16, M.PLASTER);
+  box(mid, 0.09, 0.1, len, 0.18, 0.08, M.ROCK);
+  for (let u = from + 0.1; u <= to; u += 1.9) box(u, 0.57, 0.09, 0.11, 1.14, 0.05, M.CEDAR, 0.01);
+  box(mid, 1.13, 0, len, 0.07, 0.26, M.CEDAR, 0.01);
+  for (let u = from + 0.05; u <= to; u += 0.13) {
+    g.tube(pt(u, 1.34, 0), pt(u, 1.17, 0.24), 0.042, 0.048, M.TILE, 8);
+    g.tube(pt(u, 1.34, 0), pt(u, 1.17, -0.24), 0.042, 0.048, M.TILE, 8, false);
+  }
+  g.tube(pt(from, 1.37, 0), pt(to, 1.37, 0), 0.062, 0.062, M.TILE, 10);
+}
+
+// The tea house behind you. Kept separate so its eaves never shade the whole garden.
+export function buildHouse() {
+  const g = new Mesh();
+  g.box(0, 1.2, 4.72, 11, 2.3, 0.08, M.SHOJI);
+  for (let x = -5.4; x <= 5.4; x += 0.3) g.box(x, 1.2, 4.67, 0.022, 2.3, 0.02, M.CEDAR);
+  for (const y of [0.1, 0.62, 1.14, 1.66, 2.3]) g.box(0, y, 4.66, 11, 0.035, 0.025, M.CEDAR);
+  for (let x = -5.4; x <= 5.4; x += 1.8) g.box(x, 1.2, 4.63, 0.13, 2.4, 0.11, M.CEDAR, 0.015);
+  g.box(0, 2.44, 4.55, 11, 0.16, 0.2, M.CEDAR, 0.02);
+  for (let x = -5.4; x <= 5.4; x += 0.45) g.tube([x, 2.5, 4.7], [x, 2.25, 3.75], 0.035, 0.035, M.CEDAR, 6);
+  for (let x = -5.45; x <= 5.45; x += 0.15) g.tube([x, 2.62, 4.75], [x, 2.3, 3.6], 0.055, 0.062, M.TILE, 8);
+  g.quad([-5.6, 2.55, 4.72], [5.6, 2.55, 4.72], [5.6, 3.5, 6.2], [-5.6, 3.5, 6.2], M.TILE, [0, 0.54, -0.84]);
+  g.tube([-5.6, 3.52, 6.2], [5.6, 3.52, 6.2], 0.09, 0.09, M.TILE, 10);
+  return g.data();
+}
+
+// ---- shishi-odoshi, the bamboo deer scarer -----------------------------------
+export const FOUNTAIN = { x: 2.9, z: -2.52, scale: 1.35, period: 12, tipAt: 9.3, knockAt: 10.75 };
+const REST = 0.42, TIPPED = -0.52, PIVOT_Y = 0.36;
+
+// tube angle over one cycle: fill, tip, pour, swing back and knock on the stone
+export function scarerAngle(t) {
+  const { tipAt, knockAt } = FOUNTAIN;
+  const ease = (v) => v * v * (3 - 2 * v);
+  if (t < tipAt - 0.5) return REST - 0.05 * Math.max(0, (t - 6) / (tipAt - 6.5));
+  if (t < tipAt) return REST - 0.05 - (REST - 0.05 - TIPPED) * ease((t - tipAt + 0.5) / 0.5);
+  if (t < knockAt - 0.45) return TIPPED;
+  if (t < knockAt) return TIPPED + (REST - TIPPED) * ((t - knockAt + 0.45) / 0.45) ** 2;
+  const s = t - knockAt;
+  return REST - 0.09 * Math.abs(Math.sin(s * 14)) * Math.exp(-s * 7);
+}
+
+export function scarerMatrix(phase) {
+  const { x, z, scale } = FOUNTAIN;
+  // positive angle lifts the mouth, which points towards -x
+  const a = -scarerAngle(phase), c = Math.cos(a) * scale, s = Math.sin(a) * scale;
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, scale, 0, x, PIVOT_Y * scale, z, 1]);
+}
+
+function fountain(g) {
+  const { x, z, scale: k } = FOUNTAIN;
+  const at = (dx, y, dz) => [x + dx * k, y * k, z + dz * k];
+  // stone basin with water, under the mouth
+  g.tube(at(-0.47, -0.02, 0), at(-0.47, 0.1, 0), 0.27 * k, 0.24 * k, M.LANTERN, 18);
+  g.tube(at(-0.47, 0.1, 0), at(-0.47, 0.106, 0), 0.19 * k, 0.19 * k, M.WATER, 18);
+  for (let i = 0; i < 9; i++) {
+    const t = (i / 9) * Math.PI * 2;
+    g.blob(at(-0.47 + Math.cos(t) * 0.23, 0.1, Math.sin(t) * 0.23), 0.075 * k, 0.04 * k, 0.075 * k, M.ROCK, 0.18, i, 2);
+  }
+  // the knocking stone under the tail, and the two pivot posts
+  g.blob(at(0.47, 0.06, 0), 0.14 * k, 0.095 * k, 0.12 * k, M.ROCK, 0.1, 5, 3, true);
+  for (const dz of [-0.11, 0.11]) g.tube(at(0, 0, dz), at(0, 0.44, dz), 0.038 * k, 0.034 * k, M.BAMBOO, 10);
+  g.tube(at(0, 0.36, -0.14), at(0, 0.36, 0.14), 0.014 * k, 0.014 * k, M.CEDAR, 8);
+  // spout: a post, a pipe over the mouth and a thin thread of water
+  g.tube(at(-0.42, 0, -0.34), at(-0.42, 0.8, -0.34), 0.045 * k, 0.04 * k, M.BAMBOO, 10);
+  g.tube(at(-0.42, 0.74, -0.34), at(-0.41, 0.72, 0.0), 0.028 * k, 0.028 * k, M.BAMBOO, 10);
+  g.tube(at(-0.41, 0.705, 0), at(-0.4, 0.54, 0), 0.009 * k, 0.012 * k, M.STREAM, 8, false);
+  for (let i = 0; i < 12; i++) leaf(g, at(-0.78 + rand() * 0.2, 0.015 + rand() * 0.03, -0.3 + rand() * 0.6), 0.09, 0.022, M.BAMBOO, true);
+}
+
+// the rocking tube, around its pivot; mouth at -x
+export function buildRocker() {
+  const g = new Mesh();
+  g.tube([-0.42, 0, 0], [0.5, 0, 0], 0.062, 0.062, M.BAMBOO, 16);
+  for (const u of [-0.405, -0.1, 0.24, 0.49]) g.tube([u - 0.012, 0, 0], [u + 0.012, 0, 0], 0.068, 0.068, M.RAKEWOOD, 16);
+  g.tube([-0.423, 0, 0], [-0.4205, 0, 0], 0.046, 0.046, M.DOOR, 16);
+  return g.data();
+}
+
+// water leaving the mouth while the tube is tipped
+export function buildPour() {
+  const g = new Mesh();
+  const { x, z, scale: k } = FOUNTAIN;
+  const at = (dx, y) => [x + dx * k, y * k, z];
+  g.tube(at(-0.368, 0.152), at(-0.43, 0.135), 0.022 * k, 0.02 * k, M.STREAM, 8, false);
+  g.tube(at(-0.43, 0.135), at(-0.47, 0.105), 0.02 * k, 0.014 * k, M.STREAM, 8, false);
+  return g.data();
+}
+
 function lantern(g, x, z) {
   g.blob([x, 0.05, z], 0.3, 0.09, 0.3, M.LANTERN, 0.05, 4, 3);
   g.tube([x, 0.08, z], [x, 0.56, z], 0.11, 0.085, M.LANTERN, 12);
@@ -288,15 +383,12 @@ export function buildRake() {
   return g.data();
 }
 
-// The handle pivots on the head so it can lift clear of the stones.
-export const HANDLE = { y: 0.095, len: 1.34, pitch: 0.66 };
+// Unit-length handle along +z, stretched from the head to the hands each frame.
 export function buildHandle() {
   const g = new Mesh();
-  const { y, len, pitch } = HANDLE;
-  const at = (t) => [0, y + Math.sin(pitch) * len * t, Math.cos(pitch) * len * t];
-  g.tube([0, y, 0.01], at(1), 0.021, 0.018, M.RAKEWOOD, 10);
-  g.tube([-0.1, 0.1, 0.02], at(0.16), 0.009, 0.009, M.RAKEWOOD, 6);
-  g.tube([0.1, 0.1, 0.02], at(0.16), 0.009, 0.009, M.RAKEWOOD, 6);
-  g.tube(at(0.86), at(1), 0.024, 0.024, M.CEDAR, 10);
+  g.tube([0, 0, 0], [0, 0, 1], 0.019, 0.018, M.RAKEWOOD, 12);
+  g.tube([0, 0, 0.8], [0, 0, 0.99], 0.023, 0.023, M.CEDAR, 12);
+  g.tube([-0.09, 0, 0.005], [0, 0, 0.13], 0.009, 0.009, M.RAKEWOOD, 8);
+  g.tube([0.09, 0, 0.005], [0, 0, 0.13], 0.009, 0.009, M.RAKEWOOD, 8);
   return g.data();
 }

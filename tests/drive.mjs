@@ -54,6 +54,22 @@ async function main() {
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   const which = process.argv[2] || 'all';
+  if (which === 'audio') {
+    // render each garden sound offline and confirm it produces signal
+    await open('');
+    for (const [name, call] of [['water', 'a.water(1, 0)'], ['splash', 'a.splash(1, 0)'], ['clack', 'a.clack(1, 0)'], ['rake', 'a.rakeSet(true)']]) {
+      const r = await js(`(async () => {
+        const { ZenAudio } = await import('./audio.js');
+        window.AudioContext = function () { return new OfflineAudioContext(2, 44100, 44100); };
+        const a = new ZenAudio(); a.start(); a.droneGain.gain.value = 0;
+        ${call};
+        const d = (await a.ctx.startRendering()).getChannelData(0);
+        let peak = 0, sq = 0; for (const v of d) { peak = Math.max(peak, Math.abs(v)); sq += v * v; }
+        return { peak: +peak.toFixed(3), rms: +Math.sqrt(sq / d.length).toFixed(4) };
+      })()`);
+      console.log(name, JSON.stringify(r));
+    }
+  }
   if (which === 'perf') {
     // software rendering: only useful for comparing the settings with each other
     for (const mode of [0, 1]) for (const q of [2, 0]) {
@@ -111,19 +127,50 @@ async function main() {
     console.log('hud:', await js(`document.querySelector('#progress-label').textContent`));
   }
 
+  const key = (t, k) => js(`window.dispatchEvent(new KeyboardEvent('${t}', { key: '${k}' }))`);
+  const place = (o) => js(`Object.assign(window.__zen.player, ${JSON.stringify(o)})`);
+
   if (which === 'all' || which === 'sand') {
-    await open('?mode=1&probe=1');
+    await open('?mode=1&probe=1&nolock=1');
     await shot('z_sand_0');
-    const line = Array.from({ length: 16 }, (_, i) => [W * 0.2 + i * W * 0.035, H * 0.62 - Math.sin(i / 15 * Math.PI) * H * 0.12]);
-    await path(line);
-    await fire('pointerup', ...line.at(-1));
-    const circle = Array.from({ length: 30 }, (_, i) => { const a = i / 29 * Math.PI * 1.85; return [W * 0.45 + Math.cos(a) * W * 0.09, H * 0.62 + Math.sin(a) * H * 0.1]; });
-    await path(circle);
-    await sleep(600);
+    await place({ x: -0.6, z: 1.9, yaw: 0, pitch: -0.75 });
+    await sleep(2500);
+    await key('keydown', ' ');
+    await sleep(2500);
+    // strafe across the bed, then walk forward: grooves should follow the path
+    await key('keydown', 'd'); await sleep(9000); await key('keyup', 'd');
+    await key('keydown', 'w'); await sleep(5000); await key('keyup', 'w');
+    await sleep(1500);
     await shot('z_sand_1');
-    await fire('pointerup', ...circle.at(-1));
-    await sleep(900);
-    await shot('z_sand_2');
+    await key('keydown', ' ');
+    await sleep(3000);
+    await place({ x: 1.5, z: 0.4, yaw: -0.5, pitch: -0.4 });
+    await sleep(5000);
+    await shot('z_fountain');
+    await place({ x: 0, z: -1.2, yaw: Math.PI, pitch: -0.2 });
+    await sleep(5000);
+    await shot('z_house');
+  }
+
+  if (which === 'all' || which === 'drop') {
+    await open('?mode=0&probe=1&nolock=1');
+    await place({ x: 0, z: 2.0, yaw: 0, pitch: -0.55 });
+    await sleep(2500);
+    await fire('pointerdown', cx, cy);
+    await sleep(14000);
+    await fire('pointerup', cx, cy);
+    console.log('hands:', await js(`document.querySelector('#hands').textContent`));
+    await place({ x: 0, z: -0.88, yaw: 0, pitch: -0.7 });
+    await sleep(14000);
+    await shot('z_drop_0');
+    await key('keydown', ' ');
+    await sleep(2200);
+    await shot('z_drop_1');
+    await sleep(9000);
+    // software GL draws about a frame a second: step long enough for the balls to land
+    await sleep(60000);
+    await shot('z_drop_2');
+    console.log('hud:', await js(`document.querySelector('#progress-label').textContent`));
   }
   console.log('console errors:', logs.length ? logs.slice(0, 8).join('\n') : 'none');
   ws.close(); chrome.kill();

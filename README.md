@@ -18,10 +18,11 @@ bash scripts/serve.sh 8080
 ## Play
 
 - **Ball pit** (first person) - click to capture the mouse (Esc pauses), WASD to walk, hold to gather an
-  armful, right-click or Space to pour it into the padded pit. On phones: drag to look, hold to gather,
-  joystick to walk, **Pour** button.
-- **Sand garden** - drag to pull the wooden rake through the gravel; it leaves five grooves that follow your
-  path. Right-drag or **Smooth the sand** levels it.
+  armful, stand at the padded pit and right-click or press Space to drop it in. On phones: drag to look,
+  hold to gather, joystick to walk, **Drop** button.
+- **Sand garden** (first person) - walk about, press Space / click (or the **Set rake down** button) to put the
+  rake on the sand; the grooves follow wherever you move it, by walking or looking. Press again to lift.
+  R or **Smooth the sand** levels it. Trickling water and a shishi-odoshi (deer scarer) knock nearby.
 
 ## Layout
 

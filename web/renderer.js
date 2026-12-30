@@ -1,15 +1,15 @@
 // WebGL2 renderer: shadow map, multisampled HDR target, bloom, filmic composite.
 import * as S from './shaders.js';
-import { mul, perspective, ortho, lookAt, norm } from './math.js';
-import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, LAMPS, STONES, BED, M } from './geometry.js';
+import { mul, perspective, ortho, lookAt, norm, sub, cross, scale } from './math.js';
+import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, BED, M } from './geometry.js';
 
 export const SUN_DIR = norm([-0.68, 0.5, 0.4]);
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const QUALITY = [
-  // near: balls closer than this get the smoother mesh
-  { scale: 0.75, shadow: 1024, msaa: 0, near: 0.0, caster: 0, grid: [256, 192] },
-  { scale: 1.0, shadow: 2048, msaa: 2, near: 1.7, caster: 0, grid: [384, 288] },
-  { scale: 1.0, shadow: 2048, msaa: 4, near: 2.4, caster: 0, grid: [512, 384] },
+  // balls closer than `near` get the finest mesh, closer than `mid` the next
+  { scale: 0.75, shadow: 1024, msaa: 0, near: 1.6, mid: 3.5, detail: [2, 2, 1], caster: 0, grid: [256, 192] },
+  { scale: 1.0, shadow: 2048, msaa: 2, near: 1.9, mid: 4.5, detail: [3, 2, 1], caster: 0, grid: [384, 288] },
+  { scale: 1.0, shadow: 2048, msaa: 4, near: 2.4, mid: 6.5, detail: [3, 2, 1], caster: 1, grid: [512, 384] },
 ];
 
 export class Renderer {
@@ -29,12 +29,13 @@ export class Renderer {
       down: this.program(S.VS_FULL, S.FS_DOWN),
       blur: this.program(S.VS_FULL, S.FS_BLUR),
       post: this.program(S.VS_FULL, S.FS_POST),
+      sky: this.program(S.VS_FULL, S.FS_SKY),
     };
     const room = buildRoom();
-    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()) };
+    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()), house: this.mesh(buildHouse()), rocker: this.mesh(buildRocker()), pour: this.mesh(buildPour()) };
     this.emptyVao = gl.createVertexArray();
-    // three instance streams: nearby balls, the rest, and everything for the shadow map
-    this.batches = [0, 1, 2].map(() => ({ buf: gl.createBuffer(), vao: null, indices: 0, count: 0, data: new Float32Array(0) }));
+    // instance streams by distance (near, mid, far) plus everything for the shadow map
+    this.batches = [0, 1, 2, 3].map(() => ({ buf: gl.createBuffer(), vao: null, indices: 0, count: 0, data: new Float32Array(0) }));
     this.lamps = new Float32Array(LAMPS.flatMap((l) => [l.y, l.z, l.half, 0]));
     this.stones = new Float32Array(STONES.flatMap(([x, z, r]) => [x, z, r, 0]));
     this.initHeight();
@@ -155,10 +156,8 @@ export class Renderer {
     if (q === this.quality) return;
     this.quality = q;
     const gl = this.gl, c = QUALITY[q];
-    const [near, far, caster] = this.batches;
-    this.initBall(near, 2);
-    this.initBall(far, 1);
-    this.initBall(caster, c.caster);
+    c.detail.forEach((d, i) => this.initBall(this.batches[i], d));
+    this.initBall(this.batches[3], c.caster);
     this.initGrid(...c.grid);
     if (this.shadow) { gl.deleteTexture(this.shadow.tex); gl.deleteFramebuffer(this.shadow.fbo); }
     const tex = gl.createTexture();
@@ -216,8 +215,8 @@ export class Renderer {
   // split the balls by distance and drop those well outside the view
   uploadBalls(view, count, cam) {
     const gl = this.gl;
-    const [near, far, caster] = this.batches;
-    for (const k of [near, far]) {
+    const [near, mid, far, caster] = this.batches;
+    for (const k of [near, mid, far]) {
       if (k.data.length < count * 8) k.data = new Float32Array(count * 8);
       k.count = 0;
     }
@@ -225,17 +224,17 @@ export class Renderer {
     let fx = cam.target[0] - ex, fy = cam.target[1] - ey, fz = cam.target[2] - ez;
     const fl = Math.hypot(fx, fy, fz) || 1;
     fx /= fl; fy /= fl; fz /= fl;
-    const nearD = QUALITY[this.quality].near;
+    const { near: nearD, mid: midD } = QUALITY[this.quality];
     for (let i = 0; i < count * 8; i += 8) {
       const x = view[i] - ex, y = view[i + 1] - ey, z = view[i + 2] - ez;
       const d = Math.sqrt(x * x + y * y + z * z);
       if (x * fx + y * fy + z * fz < d * 0.45 - 0.25) continue;
-      const k = d < nearD ? near : far;
+      const k = d < nearD ? near : d < midD ? mid : far;
       const o = k.count++ * 8, a = k.data;
       a[o] = view[i]; a[o + 1] = view[i + 1]; a[o + 2] = view[i + 2]; a[o + 3] = view[i + 3];
       a[o + 4] = view[i + 4]; a[o + 5] = view[i + 5]; a[o + 6] = view[i + 6]; a[o + 7] = view[i + 7];
     }
-    for (const k of [near, far]) {
+    for (const k of [near, mid, far]) {
       gl.bindBuffer(gl.ARRAY_BUFFER, k.buf);
       gl.bufferData(gl.ARRAY_BUFFER, k.data.subarray(0, k.count * 8), gl.DYNAMIC_DRAW);
     }
@@ -258,8 +257,8 @@ export class Renderer {
     if (o.scene === 0) {
       lightVP = mul(ortho(-5.6, 5.6, -5.6, 5.6, 0.5, 9), lookAt([0.9, 6, 1.5], [0, 0, 0], [0, 0, -1]));
     } else {
-      const c = [0, 0, -0.8];
-      lightVP = mul(ortho(-4.9, 4.9, -3.9, 3.9, 1, 18), lookAt([c[0] + SUN_DIR[0] * 8, SUN_DIR[1] * 8, c[2] + SUN_DIR[2] * 8], c));
+      const c = [0, 0, -0.2];
+      lightVP = mul(ortho(-7, 7, -5.5, 5.5, 1, 20), lookAt([c[0] + SUN_DIR[0] * 8, SUN_DIR[1] * 8, c[2] + SUN_DIR[2] * 8], c));
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.fbo);
@@ -277,12 +276,27 @@ export class Renderer {
     if (o.scene === 0) gl.clearColor(0.02, 0.018, 0.016, 1);
     else gl.clearColor(0.62, 0.60, 0.55, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (o.scene === 1) this.sky(o);
     this.drawScene(o, viewProj, lightVP, false);
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.scene.fbo);
     gl.blitFramebuffer(0, 0, this.width, this.height, 0, 0, this.width, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     this.post(o);
+  }
+
+  sky(o) {
+    const gl = this.gl, p = this.p.sky, t = Math.tan(o.cam.fov / 2);
+    const f = norm(sub(o.cam.target, o.cam.eye)), r = norm(cross(f, [0, 1, 0])), u = cross(r, f);
+    gl.depthMask(false);
+    gl.useProgram(p.p);
+    gl.uniform3fv(p.u.uF, f);
+    gl.uniform3fv(p.u.uR, scale(r, t * this.width / this.height));
+    gl.uniform3fv(p.u.uU, scale(u, t));
+    gl.uniform3fv(p.u.uSunDir, SUN_DIR);
+    gl.bindVertexArray(this.emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
   }
 
   use(prog, o, viewProj, lightVP, depthOnly) {
@@ -297,7 +311,7 @@ export class Renderer {
     if (u.uScene) gl.uniform1i(u.uScene, o.scene);
     if (u.uSunDir) gl.uniform3fv(u.uSunDir, SUN_DIR);
     // haze begins just beyond what the camera is looking at, however far back it sits
-    if (u.uFogStart) gl.uniform1f(u.uFogStart, Math.hypot(...o.cam.eye.map((v, i) => v - o.cam.target[i])) + 0.8);
+    if (u.uFogStart) gl.uniform1f(u.uFogStart, 6.5);
     if (u.uLamps) gl.uniform4fv(u.uLamps, this.lamps);
     if (u.uShadow) {
       gl.activeTexture(gl.TEXTURE1);
@@ -326,8 +340,8 @@ export class Renderer {
       this.drawMesh(meshProg, depthOnly ? this.meshes.pit : this.meshes.room, IDENTITY, o, vp, lvp, depthOnly);
       this.use(depthOnly ? this.p.ballDepth : this.p.ball, o, vp, lvp, depthOnly);
       gl.enable(gl.CULL_FACE);
-      const [near, far, caster] = this.batches;
-      for (const k of depthOnly ? [caster] : [near, far]) {
+      const [near, mid, far, caster] = this.batches;
+      for (const k of depthOnly ? [caster] : [near, mid, far]) {
         if (!k.count) continue;
         gl.bindVertexArray(k.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, k.indices, gl.UNSIGNED_SHORT, 0, k.count);
@@ -335,6 +349,11 @@ export class Renderer {
       gl.disable(gl.CULL_FACE);
     } else {
       this.drawMesh(meshProg, this.meshes.garden, IDENTITY, o, vp, lvp, depthOnly);
+      this.drawMesh(meshProg, this.meshes.rocker, scarerMatrix(o.scarer), o, vp, lvp, depthOnly);
+      if (!depthOnly) {
+        this.drawMesh(meshProg, this.meshes.house, IDENTITY, o, vp, lvp, false);
+        if (o.scarer > FOUNTAIN.tipAt - 0.15 && o.scarer < FOUNTAIN.knockAt - 0.4) this.drawMesh(meshProg, this.meshes.pour, IDENTITY, o, vp, lvp, false);
+      }
       if (o.rake) {
         this.drawMesh(meshProg, this.meshes.rake, o.rake.head, o, vp, lvp, depthOnly);
         this.drawMesh(meshProg, this.meshes.handle, o.rake.handle, o, vp, lvp, depthOnly);

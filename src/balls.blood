@@ -32,9 +32,8 @@ fn in_pit_area(x: f32, zz: f32) -> bool {
 
 fn init_balls(mut z: Zen) {
     z.n = if z.tier == 0 { 1300 } else { if z.tier == 1 { 2000 } else { 2600 } }
-    z.cap = if z.tier == 0 { 70 } else { if z.tier == 1 { 95 } else { 120 } }
+    z.cap = if z.tier == 0 { 32 } else { if z.tier == 1 { 36 } else { 40 } }
     z.carried = 0
-    z.released = 0
     z.in_pit = 0
     z.fill = 0.0
     z.player_x = 0.0
@@ -172,8 +171,6 @@ fn solve_contacts(mut z: Zen) {
                             if j == i { continue }
                             let asleep = z.still[j] >= SLEEP_AT
                             if !asleep && j < i { continue }
-                            // balls still in the air from the same pour pass each other
-                            if z.fly[i] > 0u8 && z.fly[j] > 0u8 { continue }
                             let dx = z.px[j] - z.px[i]
                             let dy = z.py[j] - z.py[i]
                             let dz = z.pz[j] - z.pz[i]
@@ -205,6 +202,16 @@ fn solve_contacts(mut z: Zen) {
                                 z.px[j] = z.px[j] + ux * p
                                 z.py[j] = z.py[j] + uy * p
                                 z.pz[j] = z.pz[j] + uz * p
+                                if z.fly[i] > 0u8 && z.fly[j] > 0u8 {
+                                    // freshly dropped neighbours are eased apart without
+                                    // gaining speed, so an armful falls instead of bursting
+                                    z.qx[i] = z.qx[i] - ux * p
+                                    z.qy[i] = z.qy[i] - uy * p
+                                    z.qz[i] = z.qz[i] - uz * p
+                                    z.qx[j] = z.qx[j] + ux * p
+                                    z.qy[j] = z.qy[j] + uy * p
+                                    z.qz[j] = z.qz[j] + uz * p
+                                }
                             }
                         }
                     }
@@ -279,31 +286,20 @@ fn step_balls(mut z: Zen, dt: f32) {
 fn substep_balls(mut z: Zen, h: f32) {
     let n = z.n
     let i: u32 = 0
-    let slot: u32 = 0
     let picked: u32 = 0
-    z.released = 0
     while i < n {
         z.qx[i] = z.px[i]
         z.qy[i] = z.py[i]
         z.qz[i] = z.pz[i]
-        if z.flags[i] == 2 && z.released == 0 {
-            launch(mut z, i)
-            z.released = 1
-        }
-        if z.flags[i] == 1 || z.flags[i] == 2 {
-            // carried: a loose armful that follows the hands
-            let s = slot.to_f32()
-            let rad = 0.085 * (s + 0.5).pow(0.3333)
-            let th = s * 2.39996 + z.time * 0.35
-            let cy = 1.0 - 2.0 * hash1(slot + 31u32)
-            let flat = (1.0 - cy * cy).sqrt()
-            let tx = z.hold_x + rad * flat * th.cos()
-            let ty = z.hold_y + rad * cy * 0.55
-            let tz = z.hold_z + rad * flat * th.sin()
-            z.px[i] = z.px[i] + (tx - z.px[i]) * 0.13
-            z.py[i] = z.py[i] + (ty - z.py[i]) * 0.13
-            z.pz[i] = z.pz[i] + (tz - z.pz[i]) * 0.13
-            slot = slot + 1
+        if z.flags[i] == 1 {
+            // carried: a bowl of balls that never overlap, so letting go is a clean drop
+            let s = z.slot[i].to_u32()
+            let tx = z.hold_x + slot_x(s)
+            let ty = z.hold_y + slot_y(s)
+            let tz = z.hold_z + slot_z(s)
+            z.px[i] = z.px[i] + (tx - z.px[i]) * 0.16
+            z.py[i] = z.py[i] + (ty - z.py[i]) * 0.16
+            z.pz[i] = z.pz[i] + (tz - z.pz[i]) * 0.16
         } else {
             let px = z.px[i] - z.player_x
             let pz = z.pz[i] - z.player_z
@@ -318,6 +314,7 @@ fn substep_balls(mut z: Zen, h: f32) {
                 let dz = z.aim_z - z.pz[i]
                 if dx * dx + dz * dz < 0.64 && z.py[i] < z.aim_y + 1.0 {
                     z.flags[i] = 1
+                    z.slot[i] = z.carried.to_u8()
                     z.carried = z.carried + 1
                     z.audio_pick = z.audio_pick + 1.0
                     picked = 1
@@ -436,52 +433,50 @@ fn substep_balls(mut z: Zen, h: f32) {
     z.audio_mean_speed = moving / 120.0
 }
 
-// Queue the armful to pour towards a target; balls leave one by one.
-fn throw_carry(mut z: Zen, tx: f32, ty: f32, tz: f32) -> u32 {
+// position of each ball within the armful: rings of a shallow bowl, 7 + 13 + 19 + 1
+fn slot_layer(s: u32) -> u32 {
+    if s < 7 { 0 } else { if s < 20 { 1 } else { if s < 39 { 2 } else { 3 } } }
+}
+
+fn slot_index(s: u32) -> u32 {
+    if s < 7 { s } else { if s < 20 { s - 7 } else { if s < 39 { s - 20 } else { s - 39 } } }
+}
+
+fn slot_radius(s: u32) -> f32 {
+    let k = slot_index(s)
+    if k == 0 { 0.0 } else { if k < 7 { 0.17 } else { 0.336 } }
+}
+
+fn slot_angle(s: u32) -> f32 {
+    let k = slot_index(s)
+    let layer = slot_layer(s).to_f32()
+    if k < 7 { k.to_f32() * 1.0471976 + layer * 0.5235988 } else { k.to_f32() * 0.5235988 + layer * 0.2617994 }
+}
+
+fn slot_x(s: u32) -> f32 { slot_radius(s) * slot_angle(s).cos() }
+fn slot_z(s: u32) -> f32 { slot_radius(s) * slot_angle(s).sin() }
+fn slot_y(s: u32) -> f32 { (slot_layer(s).to_f32() - 1.0) * 0.158 }
+
+// Open the arms: every ball simply falls from where it is.
+fn drop_carry(mut z: Zen) -> u32 {
     let count = z.carried
     if count == 0 { return 0 }
-    // gentle aim assist: anything close to the pit goes into it
-    let over_pit = tx > -PIT_X - 0.7 && tx < PIT_X + 0.7 && tz < PIT_Z1 + 0.9
-    z.throw_x = if over_pit { clampf(tx, -PIT_X + 0.55, PIT_X - 0.55) } else { tx }
-    z.throw_z = if over_pit { clampf(tz, PIT_Z0 + 0.55, PIT_Z1 - 0.55) } else { tz }
-    z.throw_y = if over_pit { 0.35 } else { ty }
     let n = z.n
     let i: u32 = 0
     while i < n {
-        if z.flags[i] == 1 { z.flags[i] = 2 }
+        if z.flags[i] == 1 {
+            z.flags[i] = 0
+            z.still[i] = 0
+            z.fly[i] = 90
+            z.vx[i] = (next_rand(mut z) - 0.5) * 0.22
+            z.vy[i] = -next_rand(mut z) * 0.25
+            z.vz[i] = (next_rand(mut z) - 0.5) * 0.22
+        }
         i = i + 1
     }
     z.carried = 0
     z.audio_pour = count.to_f32()
     count
-}
-
-fn launch(mut z: Zen, i: u32) {
-    z.flags[i] = 0
-    z.still[i] = 0
-    let a = z.poured.to_f32() * 2.39996
-    z.px[i] = z.hold_x + 0.21 * a.cos()
-    z.py[i] = z.hold_y + 0.06 * (a * 1.7).sin()
-    z.pz[i] = z.hold_z + 0.21 * a.sin()
-    z.poured = (z.poured + 1) % 1000
-    z.qx[i] = z.px[i]
-    z.qy[i] = z.py[i]
-    z.qz[i] = z.pz[i]
-    // spread the pour so the pit fills level instead of heaping in one spot
-    let gx = z.throw_x + (next_rand(mut z) - 0.5) * 1.6
-    let gz = z.throw_z + (next_rand(mut z) - 0.5) * 1.1
-    if z.throw_x.abs() < PIT_X && z.throw_z > PIT_Z0 && z.throw_z < PIT_Z1 {
-        gx = clampf(gx, -PIT_X + 0.3, PIT_X - 0.3)
-        gz = clampf(gz, PIT_Z0 + 0.3, PIT_Z1 - 0.3)
-    }
-    let dx = gx - z.px[i]
-    let dz = gz - z.pz[i]
-    let dist = (dx * dx + dz * dz).sqrt()
-    let t = clampf(0.5 + dist * 0.09, 0.45, 1.1)
-    z.vx[i] = dx / t
-    z.vz[i] = dz / t
-    z.vy[i] = clampf((z.throw_y - z.py[i]) / t + 0.5 * GRAVITY * t, -2.0, 4.5)
-    z.fly[i] = ((t - 0.2) * 120.0).to_u32().to_u8()
 }
 
 fn wake_near(mut z: Zen, x: f32, zz: f32) {
