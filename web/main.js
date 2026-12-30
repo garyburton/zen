@@ -349,7 +349,7 @@ $('#mute').addEventListener('click', () => {
 });
 function openSettings() {
   $('#set-volume').value = String(settings.volume);
-  $('#set-quality').value = String(settings.quality);
+  $('#set-quality').value = String(renderer.quality);
   $('#set-bloom').checked = settings.bloom;
   $('#set-motion').checked = settings.reduceMotion;
   $('#set-grain').checked = settings.grain;
@@ -365,10 +365,10 @@ $('#rest-stay').addEventListener('click', () => $('#rest').classList.add('hidden
 $('#rest-new').addEventListener('click', () => enter(0));
 $('#smooth').addEventListener('click', () => zen.smoothSand());
 $('#set-volume').addEventListener('input', (e) => { settings.volume = Number(e.target.value); audio.setVolume(settings.volume); save(); });
+// the picture changes at once; the ball count follows next time the pit is entered, so nothing is lost
 $('#set-quality').addEventListener('change', (e) => {
   settings.quality = Number(e.target.value); settings.auto = false; save();
   renderer.setQuality(settings.quality);
-  if (mode === 1 && !onTitle) enter(1); else if (!onTitle) enter(0); else zen.init(settings.quality, 0, 1234);
 });
 for (const [id, key] of [['#set-bloom', 'bloom'], ['#set-motion', 'reduceMotion'], ['#set-grain', 'grain']]) {
   $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; save(); });

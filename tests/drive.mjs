@@ -88,6 +88,17 @@ async function main() {
     await open('?mode=1&probe=1'); await shot('z_touch_sand');
   }
   const cx = W / 2, cy = H / 2;
+  if (which === 'quality') {
+    await open('?mode=1&probe=1&nolock=1');
+    const pick = (q) => js(`(() => { const s = document.querySelector('#set-quality'); s.value = '${q}'; s.dispatchEvent(new Event('change')); })()`);
+    const state = () => js(`document.querySelector('#gl').width + 'px wide, saved ' + localStorage.getItem('zen.settings.v2')`);
+    await js(`window.__zen.place({ x: 0.5, z: 2.0, yaw: 0.3, pitch: -0.7 })`);
+    for (const q of [0, 2]) { await pick(q); await sleep(3000); console.log('quality', q, await state(), 'player x', await js('window.__zen.player.x.toFixed(2)')); }
+    await js(`document.querySelector('#settings-btn').click()`);
+    console.log('menu shows', await js(`document.querySelector('#set-quality').value`));
+    await shot('z_quality');
+    await js(`localStorage.clear()`);
+  }
 
   if (which === 'all' || which === 'title') { await open(''); await shot('z_title'); }
 
