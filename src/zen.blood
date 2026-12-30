@@ -1,0 +1,286 @@
+namespace zen
+
+// ---- shared tuning -------------------------------------------------------
+
+const MAX_BALLS: u32 = 4096
+const BALL_R: f32 = 0.06
+const ROOM_X: f32 = 6.5
+const ROOM_Z: f32 = 4.0
+const PIT_X: f32 = 1.8
+const PIT_Z: f32 = 1.2
+const RIM_X: f32 = 1.92
+const RIM_Z: f32 = 1.32
+const HASH_W: i32 = 112
+const HASH_H: i32 = 70
+const HASH_CELLS: u32 = 7840
+const HASH_CELL: f32 = 0.12
+const HASH_OX: f32 = -6.7
+const HASH_OZ: f32 = -4.2
+const GRID_W: u32 = 512
+const GRID_H: u32 = 384
+const GRID_N: u32 = 196608
+const STONE_N: u32 = 7
+const MAX_CARRY: u32 = 48
+const SPLASH_N: u32 = 8
+const INST_STRIDE: u32 = 12
+
+// ---- small math helpers --------------------------------------------------
+
+fn clampf(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else { if v > hi { hi } else { v } }
+}
+
+fn minf(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+fn maxf(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+@overflow(wrap)
+fn hash1(i: u32) -> f32 {
+    let x = i * 2654435761u32
+    let y = (x ^ (x >> 15)) * 2246822519u32
+    let s = (y >> 8) & 16777215u32
+    s.to_f32() / 16777216.0
+}
+
+@overflow(wrap)
+fn next_rand(mut z: Zen) -> f32 {
+    let x = z.rng
+    let x1 = x ^ (x << 13)
+    let x2 = x1 ^ (x1 >> 17)
+    let x3 = x2 ^ (x2 << 5)
+    z.rng = x3
+    ((x3 >> 8) & 16777215u32).to_f32() / 16777216.0
+}
+
+// ---- state ---------------------------------------------------------------
+
+@repr(C)
+pub struct Zen {
+    // header
+    mode: u32
+    tier: u32
+    n: u32
+    capacity: u32
+    in_pit: u32
+    carried: u32
+    rng: u32
+    buttons: u32
+    prev_buttons: u32
+    step_count: u32
+    splash_n: u32
+    smooth: u32
+    accum: f32
+    alpha: f32
+    time: f32
+    ptr_x: f32
+    ptr_z: f32
+    ptr_vx: f32
+    ptr_vz: f32
+    swirl_x: f32
+    swirl_z: f32
+    fill: f32
+    relax_ticks: u32
+    sand_y0: u32
+    sand_y1: u32
+    relax_y0: u32
+    relax_y1: u32
+    audio_impact: f32
+    audio_energy: f32
+    audio_pour: f32
+    audio_pour_x: f32
+    audio_pour_z: f32
+    audio_rake_speed: f32
+    audio_rake_contact: f32
+    audio_mean_speed: f32
+    ball_speed: f32
+    // balls
+    px: [f32; 4096] = [0.0; 4096]
+    pz: [f32; 4096] = [0.0; 4096]
+    ppx: [f32; 4096] = [0.0; 4096]
+    ppz: [f32; 4096] = [0.0; 4096]
+    vx: [f32; 4096] = [0.0; 4096]
+    vz: [f32; 4096] = [0.0; 4096]
+    drop: [f32; 4096] = [0.0; 4096]
+    flags: [u8; 4096] = [0; 4096]
+    slot: [u8; 4096] = [0; 4096]
+    colour: [u32; 4096] = [0; 4096]
+    near: [u16; 4096] = [0; 4096]
+    cell_of: [u32; 4096] = [0; 4096]
+    cell_start: [u32; 7841] = [0; 7841]
+    cell_count: [u32; 7840] = [0; 7840]
+    cell_fill: [u32; 7840] = [0; 7840]
+    order: [u16; 4096] = [0; 4096]
+    pole_x: [f32; 4096] = [0.0; 4096]
+    pole_y: [f32; 4096] = [0.0; 4096]
+    pole_z: [f32; 4096] = [0.0; 4096]
+    splash: [f32; 40] = [0.0; 40]
+    instances: [f32; 49152] = [0.0; 49152]
+    // sand
+    stones_x: [f32; 7] = [0.0; 7]
+    stones_z: [f32; 7] = [0.0; 7]
+    stones_r: [f32; 7] = [0.0; 7]
+    stones_h: [f32; 7] = [0.0; 7]
+    sand: [f32; 196608] = [0.0; 196608]
+    sand_h0: [f32; 196608] = [0.0; 196608]
+    stone_mask: [u8; 196608] = [0; 196608]
+}
+
+// ---- exports -------------------------------------------------------------
+
+@export("zen_mem_size")
+pub fn zen_mem_size() -> u32 {
+    std.mem.size_of<Zen>().to_u32()
+}
+
+@export("zen_init")
+pub fn zen_init(mut z: Zen, tier: u32, mode: u32, seed: u32) -> u32 {
+    init_state(mut z, tier, mode, seed)
+}
+
+@export("zen_step")
+pub fn zen_step(mut z: Zen, dt: f32) -> u32 {
+    run_step(mut z, dt)
+}
+
+@export("zen_pointer")
+pub fn zen_pointer(mut z: Zen, x: f32, zz: f32, buttons: u32) -> u32 {
+    set_pointer(mut z, x, zz, buttons)
+}
+
+@export("zen_stroke")
+pub fn zen_stroke(mut z: Zen, pts: [f32]) -> u32 {
+    apply_stroke(mut z, pts)
+}
+
+@export("zen_copy_balls")
+pub fn zen_copy_balls(z: Zen, mut out: [f32]) -> u32 {
+    copy_instances(z, mut out)
+}
+
+@export("zen_copy_sand")
+pub fn zen_copy_sand(z: Zen, mut out: [f32]) -> u64 {
+    copy_sand_rows(z, mut out)
+}
+
+@export("zen_progress")
+pub fn zen_progress(z: Zen) -> f32 {
+    z.fill
+}
+
+@export("zen_carry")
+pub fn zen_carry(z: Zen) -> u32 {
+    z.carried
+}
+
+@export("zen_audio")
+pub fn zen_audio(mut z: Zen, mut out: [f32]) -> u32 {
+    pull_audio(mut z, mut out)
+}
+
+@export("zen_restart")
+pub fn zen_restart(mut z: Zen, seed: u32) -> u32 {
+    restart_room(mut z, seed)
+}
+
+@export("zen_smooth_sand")
+pub fn zen_smooth_sand(mut z: Zen) -> u32 {
+    if z.mode == 1 { z.smooth = 180 }
+    z.smooth
+}
+
+// ---- init / step ---------------------------------------------------------
+
+fn init_state(mut z: Zen, tier: u32, mode: u32, seed: u32) -> u32 {
+    z.mode = if mode == 1 { 1 } else { 0 }
+    z.tier = tier
+    z.capacity = if tier == 0 { 1100 } else { if tier == 1 { 2000 } else { 3000 } }
+    z.n = if tier == 0 { 1600 } else { if tier == 1 { 2880 } else { 4096 } }
+    z.rng = if seed == 0 { 0x9E3779B9u32 } else { seed }
+    z.step_count = 0
+    z.accum = 0.0
+    z.alpha = 0.0
+    z.time = 0.0
+    z.smooth = 0
+    z.buttons = 0
+    z.prev_buttons = 0
+    z.ptr_x = 0.0
+    z.ptr_z = 0.0
+    if z.mode == 1 {
+        init_sand(mut z)
+        z.n = 0
+    } else {
+        init_balls(mut z)
+    }
+    z.n
+}
+
+fn run_step(mut z: Zen, dt: f32) -> u32 {
+    let d = clampf(dt, 0.0, 0.05)
+    z.audio_impact = 0.0
+    z.audio_energy = 0.0
+    z.audio_rake_speed = 0.0
+    z.accum = z.accum + d
+    let fixed: f32 = 1.0 / 60.0
+    let steps: u32 = 0
+    while z.accum >= fixed && steps < 3 {
+        substep(mut z, fixed)
+        z.accum = z.accum - fixed
+        z.step_count = z.step_count + 1
+    }
+    if z.accum > fixed { z.accum = 0.0 }
+    z.alpha = clampf(z.accum / fixed, 0.0, 1.0)
+    if z.mode == 0 {
+        pack_instances(mut z)
+    }
+    steps
+}
+
+fn substep(mut z: Zen, dt: f32) {
+    z.time = z.time + dt
+    if z.mode == 0 {
+        step_balls(mut z, dt)
+    } else {
+        step_sand(mut z, dt)
+    }
+}
+
+fn set_pointer(mut z: Zen, x: f32, zz: f32, buttons: u32) -> u32 {
+    let dx = x - z.ptr_x
+    let dz = zz - z.ptr_z
+    z.ptr_vx = dx * 60.0
+    z.ptr_vz = dz * 60.0
+    z.ptr_x = x
+    z.ptr_z = zz
+    let was_down = (z.buttons & 1) == 1
+    let now_down = (buttons & 1) == 1
+    let was_shift = (z.buttons & 4) == 4
+    let now_shift = (buttons & 4) == 4
+    if now_shift && !was_shift {
+        z.swirl_x = x
+        z.swirl_z = zz
+    }
+    z.prev_buttons = z.buttons
+    z.buttons = buttons
+    if z.mode == 0 {
+        if was_down && !now_down {
+            release_carry(mut z)
+        }
+    }
+    z.buttons
+}
+
+fn pull_audio(mut z: Zen, mut out: [f32]) -> u32 {
+    if out.len() >= 8 {
+        out[0] = z.audio_impact
+        out[1] = z.audio_energy
+        out[2] = z.audio_pour
+        out[3] = z.audio_pour_x
+        out[4] = z.audio_pour_z
+        out[5] = z.audio_mean_speed
+        out[6] = z.audio_rake_speed
+        out[7] = z.audio_rake_contact
+    }
+    z.audio_pour = 0.0
+    z.audio_mean_speed = 0.0
+    z.audio_rake_contact = 0.0
+    8
+}

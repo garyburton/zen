@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Zen</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="ui">
+  <header id="hud" class="hidden">
+    <div class="hud-left">
+      <button id="back" class="icon" title="Back to modes" aria-label="Back">‹</button>
+      <span id="hud-mode">Ball pit</span>
+    </div>
+    <div class="hud-right">
+      <button id="mute" class="icon" title="Mute" aria-label="Mute">♪</button>
+      <button id="settings-btn" class="icon" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </header>
+
+  <div id="progress" class="hidden" aria-label="Pit empty">
+    <svg viewBox="0 0 44 44" width="44" height="44">
+      <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(242,234,217,0.15)" stroke-width="3" />
+      <circle id="prog-ring" cx="22" cy="22" r="18" fill="none" stroke="#E7A977" stroke-width="3"
+              stroke-linecap="round" transform="rotate(-90 22 22)" stroke-dasharray="113.1" stroke-dashoffset="113.1" />
+    </svg>
+    <span id="progress-label">0%</span>
+  </div>
+
+  <div id="legend" class="hidden">Hold to gather · Release to pour · Right-drag to let go</div>
+  <div id="legend-sand" class="hidden">Drag to rake · Shift-drag to swirl · Right-drag to smooth</div>
+  <div id="fps" class="hidden"></div>
+
+  <section id="title">
+    <h1>Zen</h1>
+    <p class="sub">two quiet rooms</p>
+    <div class="cards">
+      <button class="card" data-mode="0">
+        <span class="k">01</span>
+        <h2>Ball pit</h2>
+        <p>Gather the scattered balls and refill the pit.</p>
+      </button>
+      <button class="card" data-mode="1">
+        <span class="k">02</span>
+        <h2>Sand garden</h2>
+        <p>Rake quiet patterns around the stones.</p>
+      </button>
+    </div>
+    <p class="hint">Esc pause · Space pour · 1 / 2 choose a room</p>
+  </section>
+
+  <section id="settings" class="panel hidden">
+    <h3>Settings</h3>
+    <label>Master volume <input type="range" id="set-volume" min="0" max="1" step="0.01" /></label>
+    <label>Quality
+      <select id="set-quality">
+        <option value="0">Low</option>
+        <option value="1">Medium</option>
+        <option value="2">High</option>
+      </select>
+    </label>
+    <label class="row"><input type="checkbox" id="set-bloom" /> Bloom</label>
+    <label class="row"><input type="checkbox" id="set-motion" /> Reduce motion</label>
+    <label class="row"><input type="checkbox" id="set-grain" /> Film grain</label>
+    <div class="panel-actions">
+      <button id="set-close" class="btn">Done</button>
+    </div>
+  </section>
+
+  <section id="pause" class="panel hidden">
+    <h3>Paused</h3>
+    <div class="panel-actions col">
+      <button id="pause-resume" class="btn">Resume</button>
+      <button id="pause-settings" class="btn">Settings</button>
+      <button id="pause-menu" class="btn ghost">Mode select</button>
+    </div>
+  </section>
+
+  <section id="rest" class="panel hidden">
+    <h3>Room at rest</h3>
+    <p>The pit is full. Stay a while, or scatter the balls again.</p>
+    <div class="panel-actions col">
+      <button id="rest-stay" class="btn">Stay</button>
+      <button id="rest-new" class="btn ghost">New room</button>
+    </div>
+  </section>
+</div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

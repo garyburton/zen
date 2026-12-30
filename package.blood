@@ -1,0 +1,9 @@
+Package {
+    name: "zen"
+    version: "0.1.0"
+    entry: "zen.main"
+    ffi: Ffi {
+        symbols: ["zen_mem_size", "zen_init", "zen_step", "zen_pointer", "zen_stroke", "zen_copy_balls", "zen_copy_sand", "zen_progress", "zen_carry", "zen_audio", "zen_restart", "zen_smooth_sand"]
+        common: Link { ld_flags: ["--allow-undefined", "--export-memory"] }
+    }
+}

@@ -1,0 +1,506 @@
+namespace zen
+
+fn clamp_i(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else { if v > hi { hi } else { v } }
+}
+
+const PAL0: u32 = 0xFFA0A7F2u32
+const PAL1: u32 = 0xFF8BD3F6u32
+const PAL2: u32 = 0xFFB9D8A8u32
+const PAL3: u32 = 0xFFE2C49Bu32
+const PAL4: u32 = 0xFFE6B0C7u32
+const PAL5: u32 = 0xFFE4EFF4u32
+const PAL6: u32 = 0xFF6E8FE8u32
+const PAL7: u32 = 0xFFA87F5Eu32
+
+fn pick_colour(mut z: Zen) -> u32 {
+    let t = next_rand(mut z) * 6.6
+    if t < 1.0 { PAL0 }
+    else if t < 2.0 { PAL1 }
+    else if t < 2.9 { PAL2 }
+    else if t < 3.8 { PAL3 }
+    else if t < 4.6 { PAL4 }
+    else if t < 5.4 { PAL5 }
+    else if t < 6.1 { PAL6 }
+    else { PAL7 }
+}
+
+fn init_balls(mut z: Zen) {
+    let n = z.n
+    z.in_pit = 0
+    z.carried = 0
+    z.splash_n = 0
+    z.fill = 0.0
+    let i: u32 = 0
+    while i < n {
+        let x = (next_rand(mut z) * 2.0 - 1.0) * (ROOM_X - 0.2)
+        let zz = (next_rand(mut z) * 2.0 - 1.0) * (ROOM_Z - 0.2)
+        // keep scatter outside the pit rim
+        let tries: u32 = 0
+        while x.abs() < RIM_X + BALL_R && zz.abs() < RIM_Z + BALL_R && tries < 8 {
+            x = (next_rand(mut z) * 2.0 - 1.0) * (ROOM_X - 0.2)
+            zz = (next_rand(mut z) * 2.0 - 1.0) * (ROOM_Z - 0.2)
+            tries = tries + 1
+        }
+        if x.abs() < RIM_X + BALL_R && zz.abs() < RIM_Z + BALL_R {
+            if x.abs() / RIM_X > zz.abs() / RIM_Z {
+                x = if x > 0.0 { RIM_X + BALL_R + 0.05 } else { -(RIM_X + BALL_R + 0.05) }
+            } else {
+                zz = if zz > 0.0 { RIM_Z + BALL_R + 0.05 } else { -(RIM_Z + BALL_R + 0.05) }
+            }
+        }
+        z.px[i] = x
+        z.pz[i] = zz
+        z.ppx[i] = x
+        z.ppz[i] = zz
+        z.vx[i] = 0.0
+        z.vz[i] = 0.0
+        z.flags[i] = 0
+        z.slot[i] = 0
+        z.near[i] = 0
+        z.drop[i] = 0.0
+        z.colour[i] = pick_colour(mut z)
+        z.pole_x[i] = 0.0
+        z.pole_y[i] = 1.0
+        z.pole_z[i] = 0.0
+        i = i + 1
+    }
+}
+
+fn restart_room(mut z: Zen, seed: u32) -> u32 {
+    z.rng = if seed == 0 { 0x9E3779B9u32 } else { seed }
+    init_balls(mut z)
+    z.accum = 0.0
+    z.time = 0.0
+    z.step_count = 0
+    z.n
+}
+
+// ---- forces & integration ------------------------------------------------
+
+fn step_balls(mut z: Zen, dt: f32) {
+    let n = z.n
+    let r = BALL_R
+    let i: u32 = 0
+    while i < n {
+        let fl = z.flags[i]
+        z.ppx[i] = z.px[i]
+        z.ppz[i] = z.pz[i]
+        if fl == 0 {
+            if (z.buttons & 1) == 1 {
+                let dx = z.ptr_x - z.px[i]
+                let dz = z.ptr_z - z.pz[i]
+                let d2 = dx * dx + dz * dz
+                if d2 < 2.25 {
+                    let d = d2.sqrt()
+                    let k = 1.0 - d / 1.5
+                    if k < 0.0 { k = 0.0 }
+                    let a = 16.0 * k * k
+                    if d > 0.001 {
+                        z.vx[i] = z.vx[i] + (dx / d) * a * dt
+                        z.vz[i] = z.vz[i] + (dz / d) * a * dt
+                    }
+                    if d < 0.35 && z.carried < MAX_CARRY {
+                        z.flags[i] = 1
+                        z.slot[i] = z.carried.to_u8()
+                        z.carried = z.carried + 1
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    let damp = (-2.0 * dt).exp()
+    i = 0
+    while i < n {
+        let fl = z.flags[i]
+        if (fl & 1) == 1 {
+            let s = z.slot[i].to_f32()
+            let rho = 0.10 + 0.045 * s.sqrt()
+            let th = s * 2.399 + 0.6 * z.time
+            let tx = clampf(z.ptr_x + rho * th.cos(), -ROOM_X + r, ROOM_X - r)
+            let tz = clampf(z.ptr_z + rho * th.sin(), -ROOM_Z + r, ROOM_Z - r)
+            z.px[i] = z.px[i] + (tx - z.px[i]) * 0.35
+            z.pz[i] = z.pz[i] + (tz - z.pz[i]) * 0.35
+        } else if (fl & 2) == 2 {
+            z.drop[i] = z.drop[i] + dt
+            if z.drop[i] >= 0.45 {
+                let ix = z.px[i] > -PIT_X + r && z.px[i] < PIT_X - r
+                let iz = z.pz[i] > -PIT_Z + r && z.pz[i] < PIT_Z - r
+                if ix && iz {
+                    z.flags[i] = 4
+                    z.in_pit = z.in_pit + 1
+                } else {
+                    z.flags[i] = 0
+                }
+                z.vx[i] = (next_rand(mut z) - 0.5) * 0.5
+                z.vz[i] = (next_rand(mut z) - 0.5) * 0.5
+                z.audio_impact = z.audio_impact + 1.0
+                z.audio_energy = z.audio_energy + 0.5
+            }
+        } else {
+            let vx0 = z.vx[i] * damp
+            let vz0 = z.vz[i] * damp
+            let sp = (vx0 * vx0 + vz0 * vz0).sqrt()
+            let sc = if sp > 2.6 { 2.6 / sp } else { 1.0 }
+            z.vx[i] = vx0 * sc
+            z.vz[i] = vz0 * sc
+            // pit splash forces
+            if (fl & 4) == 4 && z.splash_n > 0 {
+                let s: u32 = 0
+                while s < SPLASH_N {
+                    let o = s * 5
+                    let ttl = z.splash[o + 2]
+                    if ttl > 0.0 {
+                        let dx = z.px[i] - z.splash[o]
+                        let dz = z.pz[i] - z.splash[o + 1]
+                        let d = (dx * dx + dz * dz).sqrt() + 0.001
+                        if d < 1.2 {
+                            let a = 2.2 * z.splash[o + 3] * (-d / 0.6).exp() * (ttl / 0.6)
+                            z.vx[i] = z.vx[i] + (dx / d) * a * dt
+                            z.vz[i] = z.vz[i] + (dz / d) * a * dt
+                        }
+                    }
+                    s = s + 1
+                }
+            }
+            z.px[i] = z.px[i] + z.vx[i] * dt
+            z.pz[i] = z.pz[i] + z.vz[i] * dt
+        }
+        i = i + 1
+    }
+
+    build_hash(mut z)
+    solve_pairs(mut z, 0)
+    solve_pairs(mut z, 1)
+
+    // constraints
+    i = 0
+    while i < n {
+        let fl = z.flags[i]
+        if (fl & 1) == 0 && (fl & 2) == 0 {
+            if (fl & 4) == 4 {
+                z.px[i] = clampf(z.px[i], -PIT_X + r, PIT_X - r)
+                z.pz[i] = clampf(z.pz[i], -PIT_Z + r, PIT_Z - r)
+                // soft hex-lattice pull so pit balls settle into level packing
+                let rowf = z.pz[i] / 0.10392
+                let row = rowf.round()
+                let odd = (row.to_i32() & 1) == 1
+                let off = if odd { 0.06 } else { 0.0 }
+                let col = ((z.px[i] - off) / 0.12).round()
+                let lx = col * 0.12 + off
+                let lz = row * 0.10392
+                let ax = clampf((lx - z.px[i]) * 0.05, -0.006, 0.006)
+                let az = clampf((lz - z.pz[i]) * 0.05, -0.006, 0.006)
+                z.px[i] = z.px[i] + ax
+                z.pz[i] = z.pz[i] + az
+            } else {
+                z.px[i] = clampf(z.px[i], -ROOM_X + r, ROOM_X - r)
+                z.pz[i] = clampf(z.pz[i], -ROOM_Z + r, ROOM_Z - r)
+                let ax = z.px[i].abs()
+                let az = z.pz[i].abs()
+                let bx = RIM_X + r
+                let bz = RIM_Z + r
+                if ax < bx && az < bz {
+                    let penx = bx - ax
+                    let penz = bz - az
+                    if penx < penz {
+                        z.px[i] = if z.px[i] > 0.0 { bx } else { -bx }
+                    } else {
+                        z.pz[i] = if z.pz[i] > 0.0 { bz } else { -bz }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+
+    // velocity from positions
+    let speed_sum: f32 = 0.0
+    i = 0
+    while i < n {
+        let fl = z.flags[i]
+        if (fl & 3) == 0 {
+            let nvx = (z.px[i] - z.ppx[i]) / dt
+            let nvz = (z.pz[i] - z.ppz[i]) / dt
+            let sp = (nvx * nvx + nvz * nvz).sqrt()
+            let sc = if sp > 2.6 { 2.6 / sp } else { 1.0 }
+            z.vx[i] = nvx * sc
+            z.vz[i] = nvz * sc
+            speed_sum = speed_sum + sp * sc
+        }
+        i = i + 1
+    }
+    z.ball_speed = speed_sum / n.to_f32()
+
+    // splash decay
+    let s: u32 = 0
+    while s < SPLASH_N {
+        let o = s * 5
+        let ttl = z.splash[o + 2]
+        if ttl > 0.0 {
+            let nt = ttl - dt
+            z.splash[o + 2] = if nt < 0.0 { 0.0 } else { nt }
+        }
+        s = s + 1
+    }
+}
+
+fn release_carry(mut z: Zen) {
+    if z.carried == 0 { return }
+    let n = z.n
+    let i: u32 = 0
+    while i < n {
+        if (z.flags[i] & 1) == 1 {
+            z.flags[i] = 2
+            z.drop[i] = 0.0
+            z.vx[i] = 0.0
+            z.vz[i] = 0.0
+        }
+        i = i + 1
+    }
+    let count = z.carried
+    z.carried = 0
+    z.audio_pour = count.to_f32()
+    z.audio_pour_x = z.ptr_x
+    z.audio_pour_z = z.ptr_z
+    if z.ptr_x > -PIT_X && z.ptr_x < PIT_X && z.ptr_z > -PIT_Z && z.ptr_z < PIT_Z {
+        let s = 0.5 + 0.6 * (count.to_f32() / 48.0).sqrt()
+        add_splash(mut z, z.ptr_x, z.ptr_z, s)
+    }
+}
+
+fn add_splash(mut z: Zen, x: f32, zz: f32, s: f32) {
+    let best: u32 = 0
+    let best_ttl: f32 = 99.0
+    let k: u32 = 0
+    while k < SPLASH_N {
+        let ttl = z.splash[k * 5 + 2]
+        if ttl <= 0.0 {
+            best = k
+            best_ttl = -1.0
+        } else if ttl < best_ttl {
+            best_ttl = ttl
+            best = k
+        }
+        k = k + 1
+    }
+    let o = best * 5
+    z.splash[o] = x
+    z.splash[o + 1] = zz
+    z.splash[o + 2] = 0.6
+    z.splash[o + 3] = s
+    z.splash[o + 4] = 0.0
+    if z.splash_n < SPLASH_N { z.splash_n = z.splash_n + 1 }
+}
+
+// ---- broadphase ----------------------------------------------------------
+
+fn build_hash(mut z: Zen) {
+    let c: u32 = 0
+    while c < HASH_CELLS {
+        z.cell_count[c] = 0
+        c = c + 1
+    }
+    let n = z.n
+    let i: u32 = 0
+    while i < n {
+        if (z.flags[i] & 3) == 0 {
+            let cx = clamp_i(((z.px[i] - HASH_OX) / HASH_CELL).to_i32(), 0, HASH_W - 1)
+            let cy = clamp_i(((z.pz[i] - HASH_OZ) / HASH_CELL).to_i32(), 0, HASH_H - 1)
+            let cell = (cy * HASH_W + cx).to_u32()
+            z.cell_of[i] = cell
+            z.cell_count[cell] = z.cell_count[cell] + 1
+        }
+        i = i + 1
+    }
+    let start: u32 = 0
+    c = 0
+    while c < HASH_CELLS {
+        z.cell_start[c] = start
+        z.cell_fill[c] = start
+        start = start + z.cell_count[c]
+        c = c + 1
+    }
+    z.cell_start[HASH_CELLS] = start
+    i = 0
+    while i < n {
+        if (z.flags[i] & 3) == 0 {
+            let cell = z.cell_of[i]
+            let p = z.cell_fill[cell]
+            z.order[p] = i.to_u16()
+            z.cell_fill[cell] = p + 1
+        }
+        i = i + 1
+    }
+}
+
+fn solve_pairs(mut z: Zen, iter: u32) {
+    let n = z.n
+    let two_r = BALL_R * 2.0
+    let min_d2 = two_r * two_r + 0.000004
+    let cnt_d2 = (two_r * 1.1) * (two_r * 1.1)
+    if iter == 0 {
+        let q: u32 = 0
+        while q < n {
+            z.near[q] = 0
+            q = q + 1
+        }
+    }
+    let i: u32 = 0
+    while i < n {
+        if (z.flags[i] & 3) == 0 {
+            let cell = z.cell_of[i]
+            let cx = (cell % HASH_W.to_u32()).to_i32()
+            let cy = (cell / HASH_W.to_u32()).to_i32()
+            let oy: i32 = -1
+            while oy <= 1 {
+                let ny = cy + oy
+                if ny >= 0 && ny < HASH_H {
+                    let ox: i32 = -1
+                    while ox <= 1 {
+                        let nx = cx + ox
+                        if nx >= 0 && nx < HASH_W {
+                            let c2 = (ny * HASH_W + nx).to_u32()
+                            let s0 = z.cell_start[c2]
+                            let s1 = z.cell_start[c2 + 1]
+                            let k = s0
+                            while k < s1 {
+                                let j = z.order[k].to_u32()
+                                if j > i && (z.flags[j] & 3) == 0 {
+                                    let dx = z.px[j] - z.px[i]
+                                    let dz = z.pz[j] - z.pz[i]
+                                    let d2 = dx * dx + dz * dz
+                                    if d2 < cnt_d2 {
+                                        if iter == 0 {
+                                            z.near[i] = z.near[i] + 1
+                                            z.near[j] = z.near[j] + 1
+                                        }
+                                        if d2 < min_d2 {
+                                            let d = d2.sqrt()
+                                            let nx = 0.0
+                                            let nz = 0.0
+                                            if d > 0.00001 {
+                                                nx = dx / d
+                                                nz = dz / d
+                                            } else {
+                                                d = 0.0
+                                                nx = if (i & 1) == 0 { 1.0 } else { -1.0 }
+                                            }
+                                            let ov = two_r - d
+                                            let push = 0.5 * 0.75 * ov
+                                            z.px[i] = z.px[i] - nx * push
+                                            z.pz[i] = z.pz[i] - nz * push
+                                            z.px[j] = z.px[j] + nx * push
+                                            z.pz[j] = z.pz[j] + nz * push
+                                        }
+                                    }
+                                }
+                                k = k + 1
+                            }
+                        }
+                        ox = ox + 1
+                    }
+                }
+                oy = oy + 1
+            }
+        }
+        i = i + 1
+    }
+}
+
+// ---- render instances ----------------------------------------------------
+
+fn pack_instances(mut z: Zen) {
+    let n = z.n
+    let f = clampf(z.in_pit.to_f32() / z.capacity.to_f32(), 0.0, 1.0)
+    z.fill = f
+    let H = 0.56 * f.pow(0.85)
+    let alpha = z.alpha
+    let t = z.time
+    let i: u32 = 0
+    while i < n {
+        let fl = z.flags[i]
+        let x = z.ppx[i] + (z.px[i] - z.ppx[i]) * alpha
+        let zz = z.ppz[i] + (z.pz[i] - z.ppz[i]) * alpha
+        let y: f32 = BALL_R
+        let ao: f32 = 1.0
+        if (fl & 1) == 1 {
+            y = 0.42 + 0.10 * (0.9 * t + z.slot[i].to_f32() * 0.7).sin()
+        } else if (fl & 2) == 2 {
+            let u = clampf(z.drop[i] / 0.45, 0.0, 1.0)
+            y = 0.42 + (BALL_R - 0.42) * u * u
+        } else if (fl & 4) == 4 {
+            let rn = clampf(maxf(x.abs() / PIT_X, zz.abs() / PIT_Z), 0.0, 1.0)
+            let mound = 0.10 * f * (1.0 - rn * rn)
+            let sp: f32 = 0.0
+            if z.splash_n > 0 {
+                let s: u32 = 0
+                while s < SPLASH_N {
+                    let o = s * 5
+                    let ttl = z.splash[o + 2]
+                    if ttl > 0.0 {
+                        let dx = x - z.splash[o]
+                        let dz = zz - z.splash[o + 1]
+                        let d = (dx * dx + dz * dz).sqrt()
+                        sp = sp + z.splash[o + 3] * (-d / 0.6).exp() * (ttl / 0.6)
+                    }
+                    s = s + 1
+                }
+            }
+            y = (H + mound + 0.03 * sp) * (0.84 + 0.16 * hash1(i))
+            ao = 1.0 / (1.0 + 0.10 * z.near[i].to_f32())
+        } else {
+            ao = 1.0 / (1.0 + 0.30 * z.near[i].to_f32())
+        }
+        // rolling pole
+        let pvx = z.vx[i]
+        let pvz = z.vz[i]
+        let spd = (pvx * pvx + pvz * pvz).sqrt()
+        if spd > 0.02 && (fl & 6) == 0 {
+            let kx = pvz / spd
+            let kz = -pvx / spd
+            let ang = spd * 0.0166667 / BALL_R
+            let c = ang.cos()
+            let sn = ang.sin()
+            let ax0 = z.pole_x[i]
+            let ay0 = z.pole_y[i]
+            let az0 = z.pole_z[i]
+            let cxp_x = -kz * ay0
+            let cxp_y = kz * ax0 - kx * az0
+            let cxp_z = kx * ay0
+            let kd = kx * ax0 + kz * az0
+            let omc = 1.0 - c
+            z.pole_x[i] = ax0 * c + cxp_x * sn + kx * kd * omc
+            z.pole_y[i] = ay0 * c + cxp_y * sn
+            z.pole_z[i] = az0 * c + cxp_z * sn + kz * kd * omc
+        }
+        let o = i * INST_STRIDE
+        z.instances[o] = x
+        z.instances[o + 1] = y
+        z.instances[o + 2] = zz
+        z.instances[o + 3] = BALL_R
+        z.instances[o + 4] = z.pole_x[i]
+        z.instances[o + 5] = z.pole_y[i]
+        z.instances[o + 6] = z.pole_z[i]
+        z.instances[o + 7] = ao
+        z.instances[o + 8] = std.f32.from_bits(z.colour[i])
+        z.instances[o + 9] = hash1(i + 7777u32)
+        z.instances[o + 10] = 0.0
+        z.instances[o + 11] = 0.0
+        i = i + 1
+    }
+}
+
+fn copy_instances(z: Zen, mut out: [f32]) -> u32 {
+    let total = z.n * INST_STRIDE
+    let cap = out.len().to_u32()
+    let lim = if total < cap { total } else { cap }
+    let i: u32 = 0
+    while i < lim {
+        out[i] = z.instances[i]
+        i = i + 1
+    }
+    total / INST_STRIDE
+}
