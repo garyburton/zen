@@ -11,7 +11,10 @@ uniform sampler2DShadow uShadow;
 uniform mat4 uLightViewProj;
 uniform vec3 uEye;
 uniform int uScene;          // 0 ball room, 1 garden
-uniform vec3 uSunDir;
+uniform vec3 uSunDir;        // key light: sun by day, moon by night
+uniform vec3 uSunCol, uAmbSky, uAmbGround, uFog, uZenith;
+uniform float uNight;        // 0 day .. 1 night: lamps come on
+uniform vec3 uLantern;
 uniform float uTime;
 uniform float uFogStart;
 uniform vec2 uRoom;          // half width, half depth
@@ -83,14 +86,24 @@ vec3 shade(vec3 p, vec3 n, vec3 albedo, float rough, float ao, float trans){
     }
   } else {
     float sh = shadowAt(p, n);
-    vec3 sun = vec3(3.2, 2.35, 1.45);
-    vec3 amb = mix(vec3(0.20, 0.16, 0.11), vec3(0.34, 0.45, 0.66), n.y * 0.5 + 0.5);
+    vec3 sun = uSunCol;
+    vec3 amb = mix(uAmbGround, uAmbSky, n.y * 0.5 + 0.5);
     float ndl = max(dot(n, uSunDir), 0.0);
     col = albedo * (amb * ao + sun * ndl * sh);
     col += sun * ggx(n, v, uSunDir, rough) * ndl * sh;
     col += albedo * sun * trans * pow(max(dot(-v, uSunDir), 0.0), 2.0) * 0.7;
+    if (uNight > 0.0) {
+      // the stone lantern and the paper screens of the tea house
+      vec3 l = uLantern - p;
+      float d2 = dot(l, l);
+      float flicker = 0.93 + 0.07 * sin(uTime * 7.0) * sin(uTime * 3.1);
+      col += albedo * vec3(2.6, 1.25, 0.42) * flicker * uNight * max(dot(n, l * inversesqrt(d2)) * 0.8 + 0.2, 0.0) / (1.0 + d2 * 1.1) * ao;
+      vec3 h = vec3(clamp(p.x, -5.0, 5.0), 1.1, 4.55) - p;
+      float hd = dot(h, h);
+      col += albedo * vec3(1.5, 0.85, 0.38) * uNight * max(dot(n, h * inversesqrt(hd)) * 0.8 + 0.2, 0.0) / (1.0 + hd * 0.35) * ao;
+    }
     float fog = 1.0 - exp(-max(distance(uEye, p) - uFogStart, 0.0) * 0.075);
-    col = mix(col, vec3(0.62, 0.60, 0.55), fog);
+    col = mix(col, uFog, fog);
   }
   return col;
 }
@@ -200,16 +213,16 @@ void main(){
     vec3 wn = normalize(vec3(sin(d * 70.0 - uTime * 6.0) * 0.12, 1.0, sin(p.x * 34.0 + uTime * 2.1) * 0.06));
     vec3 v = normalize(uEye - p);
     float fres = 0.04 + 0.96 * pow(1.0 - max(dot(wn, v), 0.0), 4.0);
-    emit = mix(vec3(0.015, 0.04, 0.035), vec3(0.5, 0.62, 0.75), fres + 0.08)
-         + vec3(1.0, 0.85, 0.6) * pow(max(dot(reflect(-v, wn), uSunDir), 0.0), 60.0) * 2.0;
+    emit = mix(vec3(0.015, 0.04, 0.035) * (1.0 - 0.8 * uNight), mix(uFog, uZenith, 0.4), fres + 0.08)
+         + uSunCol * pow(max(dot(reflect(-v, wn), uSunDir), 0.0), 60.0) * 0.7;
   } else if (vMat == 26) {     // falling water
     float run = vnoise(vec2(p.y * 55.0 + uTime * 9.0, (p.x + p.z) * 90.0));
-    emit = vec3(0.34, 0.48, 0.58) + vec3(0.5) * smoothstep(0.55, 0.9, run);
+    emit = (vec3(0.34, 0.48, 0.58) + vec3(0.5) * smoothstep(0.55, 0.9, run)) * (uAmbSky * 1.6 + uSunCol * 0.16 + 0.05);
   } else if (vMat == 25) {     // paper screens, warmly lit from within
     alb = lin(226.0, 214.0, 188.0) * (0.95 + 0.08 * vnoise(p.xy * 90.0));
-    emit = vec3(0.09, 0.065, 0.035);
+    emit = mix(vec3(0.05, 0.036, 0.02), vec3(0.95, 0.52, 0.20), uNight);
   } else if (vMat == 21) {
-    emit = vec3(1.0, 0.56, 0.2) * (2.1 + 0.25 * sin(uTime * 2.3) * sin(uTime * 3.7));
+    emit = vec3(1.0, 0.56, 0.2) * mix(0.55, 3.2 + 0.25 * sin(uTime * 2.3) * sin(uTime * 3.7), uNight);
   } else if (vMat == 23) {     // clipped shrubs
     vec3 q = p * 26.0;
     float leafy = vnoise(q.xz + q.y * 0.7);
@@ -241,13 +254,65 @@ void main(){
 export const FS_SKY = HEAD + `
 in vec2 vUv;
 out vec4 o;
-uniform vec3 uF, uR, uU, uSunDir;
+uniform vec3 uF, uR, uU, uZenith, uFog, uGlow, uDisc, uDiscDir;
+uniform float uNight, uTime;
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 void main(){
   vec3 d = normalize(uF + uR * (vUv.x * 2.0 - 1.0) + uU * (vUv.y * 2.0 - 1.0));
-  vec3 c = mix(vec3(0.62, 0.60, 0.55), vec3(0.20, 0.33, 0.60), smoothstep(0.0, 0.55, d.y));
-  float s = max(dot(d, uSunDir), 0.0);
-  c += vec3(1.0, 0.72, 0.42) * (pow(s, 8.0) * 0.25 + pow(s, 400.0) * 3.0);
+  float up = max(d.y, 0.0);
+  vec3 c = mix(uFog, uZenith, smoothstep(0.0, 0.55, up));
+  float s = max(dot(d, uDiscDir), 0.0);
+  c += uGlow * (pow(s, 5.0) * 0.22 + pow(s, 48.0) * 0.35) * (1.0 - 0.5 * smoothstep(0.0, 0.5, up));
+  // soft banks of cloud, their edges catching the colour of the low sun
+  vec2 q = d.xz / (up + 0.16) * vec2(1.1, 1.9) + vec2(uTime * 0.006, 0.0);
+  float n = vn(q) * 0.52 + vn(q * 2.3 + 7.0) * 0.27 + vn(q * 5.1) * 0.14 + vn(q * 11.0) * 0.07;
+  float mask = smoothstep(0.015, 0.09, up) * smoothstep(0.85, 0.3, up);
+  float body = smoothstep(0.52, 0.74, n) * mask;
+  float rim = (smoothstep(0.47, 0.56, n) - smoothstep(0.58, 0.74, n)) * mask;
+  c = mix(c, mix(uZenith, uFog, 0.55) * 0.85 + uGlow * 0.10, body * 0.8 * (1.0 - 0.6 * uNight));
+  c += uGlow * rim * (0.18 + 0.55 * pow(s, 3.0)) * (1.0 - 0.7 * uNight);
+  // sun or moon; the moon gets its seas
+  float face = 1.0 - uNight * (0.45 * smoothstep(0.45, 0.75, vn(d.xy * 190.0)) + 0.2 * vn(d.xy * 520.0));
+  c = mix(c, uDisc * face, smoothstep(0.99945, 0.99964, s) * step(0.001, uDisc.b) * (1.0 - 0.8 * body));
+  // stars
+  vec3 cell = floor(d * 260.0);
+  float star = step(0.9972, h31(cell)) * smoothstep(0.35, 0.0, length(fract(d * 260.0) - 0.5) - 0.12);
+  c += vec3(0.8, 0.85, 1.0) * star * smoothstep(0.75, 1.0, uNight) * smoothstep(0.03, 0.2, up) * (0.6 + 0.4 * sin(uTime * 1.7 + h31(cell + 3.0) * 40.0));
   o = vec4(c, 1.0);
+}`;
+
+// ---- fireflies ------------------------------------------------------------
+export const VS_FLY = HEAD + `
+layout(location=0) in vec2 aQuad;
+layout(location=1) in vec4 aSeed;
+uniform mat4 uViewProj;
+uniform float uTime, uAspect;
+out vec2 vQ;
+out float vGlow;
+void main(){
+  float t = uTime * (0.10 + aSeed.w * 0.08);
+  vec3 c = vec3((aSeed.x - 0.5) * 9.0 + sin(t * 2.1 + aSeed.y * 6.3) * 0.7,
+                0.25 + aSeed.y * 0.9 + sin(t * 3.3 + aSeed.z * 6.3) * 0.2,
+                -2.9 + aSeed.z * 5.0 + cos(t * 1.7 + aSeed.x * 6.3) * 0.7);
+  vGlow = smoothstep(0.1, 0.9, sin(uTime * (0.7 + aSeed.z) + aSeed.x * 40.0));
+  vQ = aQuad;
+  gl_Position = uViewProj * vec4(c, 1.0);
+  gl_Position.xy += aQuad * vec2(1.0 / uAspect, 1.0) * 0.045;
+}`;
+export const FS_FLY = HEAD + `
+in vec2 vQ;
+in float vGlow;
+out vec4 o;
+uniform float uNight;
+void main(){
+  float r = length(vQ);
+  float a = (smoothstep(0.35, 0.0, r) * 4.0 + smoothstep(1.0, 0.0, r) * 0.35) * vGlow * smoothstep(0.7, 1.0, uNight);
+  o = vec4(vec3(0.75, 1.0, 0.25) * a, 0.0);
 }`;
 
 // ---- balls ------------------------------------------------------------------
@@ -398,13 +463,17 @@ void main(){
 export const FS_POST = HEAD + `
 in vec2 vUv; out vec4 o;
 uniform sampler2D uScene, uBloom0, uBloom1;
-uniform float uBloom, uGrain, uTime, uExposure;
+uniform float uBloom, uGrain, uTime, uExposure, uMoonlit;
 vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main(){
   vec3 c = texture(uScene, vUv).rgb;
   c += (texture(uBloom0, vUv).rgb * 0.55 + texture(uBloom1, vUv).rgb * 0.75) * uBloom;
   c = aces(c * uExposure);
   c = pow(c, vec3(1.0 / 2.2));
+  // by moonlight colour drains towards blue, except where a lamp is shining
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  float warm = smoothstep(0.02, 0.22, c.r - c.b);
+  c = mix(c, lum * vec3(0.82, 0.95, 1.22), uMoonlit * 0.5 * (1.0 - warm));
   vec2 q = vUv - 0.5;
   c *= 1.0 - dot(q, q) * 0.55;
   float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 91.7, vec2(12.9898, 78.233))) * 43758.5453);

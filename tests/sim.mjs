@@ -137,5 +137,19 @@ for (const [sx, sz, r] of stones) {
 check(inside === 0, 'the rake head stays out of the stones');
 e.zen_smooth_sand(sp); step(200); refresh();
 check(height.every((v) => Math.abs(v - L[13]) < 0.001), 'smoothing flattens the sand');
+// ---- the garden's day -------------------------------------------------------------
+const { daylight, hourAt, DAY_SECONDS } = await import('../web/daylight.js');
+let jump = 0, at18 = 0, lightSwap = 0, prev = daylight(hourAt(0));
+for (let s = 0.1; s <= DAY_SECONDS + 1; s += 0.1) {
+  const d = daylight(hourAt(s));
+  for (const k of ['sun', 'ambSky', 'horizon', 'zenith']) d[k].forEach((v, i) => { jump = Math.max(jump, Math.abs(v - prev[k][i])); });
+  // the key light may only change sides while it is dark
+  if (Math.hypot(...d.light.map((v, i) => v - prev.light[i])) > 0.2) lightSwap = Math.max(lightSwap, Math.hypot(...d.sun), Math.hypot(...prev.sun));
+  if (!at18 && d.hour >= 18.8) at18 = s;
+  prev = d;
+}
+check(jump < 0.03, `the light changes smoothly (largest step ${jump.toFixed(4)} per tenth of a second)`);
+check(lightSwap < 0.05, `sun and moon trade places in the dark (brightness ${lightSwap.toFixed(3)})`);
+check(at18 > 60 && at18 < 150, `sunset arrives ${Math.round(at18)} s after entering`);
 console.log(fail ? `${fail} FAILED` : 'ALL OK');
 process.exit(fail ? 1 : 0);

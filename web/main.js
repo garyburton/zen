@@ -2,6 +2,7 @@ import { createZen } from './wasm.js';
 import { Renderer } from './renderer.js';
 import { configure, BED, FOUNTAIN } from './geometry.js';
 import { ZenAudio } from './audio.js';
+import { daylight, hourAt } from './daylight.js';
 import { add, sub, norm, cross } from './math.js';
 
 const $ = (s) => document.querySelector(s);
@@ -15,7 +16,7 @@ let renderer, zen;
 
 // ---- settings --------------------------------------------------------------
 const KEY = 'zen.settings.v2';
-const settings = { volume: 0.8, quality: TOUCH ? 0 : 2, auto: true, bloom: true, reduceMotion: false, grain: true };
+const settings = { gardenTime: 'cycle', volume: 0.8, quality: TOUCH ? 0 : 2, auto: true, bloom: true, reduceMotion: false, grain: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} };
 
@@ -27,6 +28,9 @@ let onTitle = true;
 let paused = false;
 let restShown = false;
 let lastT = 0, clock = 0;
+let gardenSeconds = 0;       // position in the garden's day
+const FIXED_HOUR = params.has('hour') ? Number(params.get('hour')) : null;
+const gardenHour = () => FIXED_HOUR ?? (settings.gardenTime === 'cycle' ? hourAt(gardenSeconds) : Number(settings.gardenTime));
 
 // yaw and pitch belong to the page; positions are mirrored from the simulation
 const player = { x: 0, z: 2.4, yaw: 0, pitch: -0.34 };
@@ -127,6 +131,7 @@ function enter(m) {
   mode = m;
   onTitle = false; paused = false; restShown = false; gathering = false;
   milestone = 0;
+  gardenSeconds = 0;
   for (const s of ['#title', '#pause', '#settings', '#rest']) $(s).classList.add('hidden');
   $('#hud').classList.remove('hidden');
   $('#hud-mode').textContent = m === 0 ? 'Ball pit' : 'Sand garden';
@@ -212,11 +217,12 @@ function frame(now) {
     cam = gardenCamera();
     const s = zen.sand();
     if (s) renderer.uploadSandRows(s.y0, s.y1, s.view);
-    if (!paused) scarer(dt);
+    if (!paused) { scarer(dt); gardenSeconds += dt; }
     matrix = rakeMatrices();
   }
 
   renderer.render({
+    day: !onTitle && mode === 1 ? daylight(gardenHour()) : null,
     scene: onTitle ? 0 : mode, cam, rake: matrix, scarer: scarerPhase, time: settings.reduceMotion ? 0 : clock,
     bloom: settings.bloom ? 0.34 : 0, grain: settings.grain && !settings.reduceMotion ? 1 : 0,
   });
@@ -349,6 +355,7 @@ $('#mute').addEventListener('click', () => {
 });
 function openSettings() {
   $('#set-volume').value = String(settings.volume);
+  $('#set-time').value = settings.gardenTime;
   $('#set-quality').value = String(renderer.quality);
   $('#set-bloom').checked = settings.bloom;
   $('#set-motion').checked = settings.reduceMotion;
@@ -370,6 +377,7 @@ $('#set-quality').addEventListener('change', (e) => {
   settings.quality = Number(e.target.value); settings.auto = false; save();
   renderer.setQuality(settings.quality);
 });
+$('#set-time').addEventListener('change', (e) => { settings.gardenTime = e.target.value; save(); });
 for (const [id, key] of [['#set-bloom', 'bloom'], ['#set-motion', 'reduceMotion'], ['#set-grain', 'grain']]) {
   $(id).addEventListener('change', (e) => { settings[key] = e.target.checked; save(); });
 }

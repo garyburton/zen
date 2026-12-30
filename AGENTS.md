@@ -33,6 +33,7 @@ web/renderer.js    shadow map, MSAA HDR target, ball LOD batches, bloom, ACES
 web/shaders.js     lighting and procedural materials (material ids match `M` in geometry.js)
 web/geometry.js    playroom, garden, tea house, rake, fountain
 web/audio.js       procedural WebAudio
+web/daylight.js    garden day/night keyframes (10 min cycle, `?hour=18.8` pins it)
 tests/             sim.mjs (headless physics), drive.mjs (headless browser)
 DESIGN.md          original spec; its v2 note at the top wins where they differ
 ```
@@ -56,7 +57,7 @@ bash scripts/build.sh          # check + build web/zen.wasm
 blood lint                     # keep at 0 findings
 node tests/sim.mjs             # must end ALL OK
 bash scripts/serve.sh 8123     # drive.mjs expects this port
-node tests/drive.mjs <title|drop|sand|touch|audio|perf>
+node tests/drive.mjs <title|drop|sand|day|quality|touch|audio|perf>
 ```
 
 `web/zen.wasm` is committed: Vercel serves `web/` as static files and builds nothing. **Rebuild and commit

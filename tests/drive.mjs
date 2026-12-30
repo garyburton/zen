@@ -27,7 +27,10 @@ const shot = async (name) => {
   fs.writeFileSync(`${OUT}/${name}.png`, Buffer.from(r.data, 'base64'));
   console.log('shot', name);
 };
-const open = async (query) => { await send('Page.navigate', { url: URL0 + query }); await sleep(5000); };
+const open = async (query) => {
+  await send('Page.navigate', { url: URL0 + query }); await sleep(5000);
+  if (query.includes('probe')) for (let i = 0; i < 60 && !(await js('!!window.__zen')); i++) await sleep(500);
+};
 const fire = (type, x, y, button = 0) => js(`document.querySelector('#gl').dispatchEvent(new PointerEvent('${type}',
   { clientX: ${x}, clientY: ${y}, button: ${button}, buttons: ${button === 2 ? 2 : 1}, pointerId: 1, pointerType: 'mouse', bubbles: true }))`);
 const path = async (pts, ms = 90) => {
@@ -88,6 +91,16 @@ async function main() {
     await open('?mode=1&probe=1'); await shot('z_touch_sand');
   }
   const cx = W / 2, cy = H / 2;
+  if (which === 'day') {
+    for (const [name, hour] of [['dawn', 6.3], ['noon', 12], ['gold', 17.8], ['sunset', 18.7], ['night', 23]].filter(([n]) => !process.env.ONLY || process.env.ONLY.split(',').includes(n))) {
+      await open(`?mode=1&nolock=1&probe=1&hour=${hour}`);
+      await shot(`z_day_${name}`);
+      // and look up at the sky towards the sun
+      await js(`window.__zen.place({ x: 0, z: 2.6, yaw: ${name === 'dawn' ? -0.62 : 0.6}, pitch: -0.1 })`);
+      await sleep(5000);
+      await shot(`z_sky_${name}`);
+    }
+  }
   if (which === 'quality') {
     await open('?mode=1&probe=1&nolock=1');
     const pick = (q) => js(`(() => { const s = document.querySelector('#set-quality'); s.value = '${q}'; s.dispatchEvent(new Event('change')); })()`);

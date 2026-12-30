@@ -22,7 +22,8 @@ bash scripts/serve.sh 8080
   hold to gather, joystick to walk, **Drop** button.
 - **Sand garden** (first person) - walk about, press Space / click (or the **Set rake down** button) to put the
   rake on the sand; the grooves follow wherever you move it, by walking or looking. Press again to lift.
-  R or **Smooth the sand** levels it. Trickling water and a shishi-odoshi (deer scarer) knock nearby.
+  R or **Smooth the sand** levels it. The garden runs a 10 minute day: you arrive at 4pm, sunset follows,
+  then a moonlit night with lantern and fireflies, and sunrise. Settings can hold it at one time. Trickling water and a shishi-odoshi (deer scarer) knock nearby.
 
 ## Layout
 
@@ -35,6 +36,7 @@ web/main.js        cameras, input, frame loop
 web/renderer.js    WebGL2: shadow map, MSAA HDR target, bloom, ACES
 web/shaders.js     lighting and procedural materials
 web/geometry.js    the playroom, the garden and the rake, all built in code
+web/daylight.js    the garden's day and night
 web/audio.js       procedural WebAudio
 tests/sim.mjs      headless simulation checks (node tests/sim.mjs)
 tests/drive.mjs    headless Chromium play-through and screenshots (serve web/ on :8123 first)

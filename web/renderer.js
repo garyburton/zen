@@ -1,9 +1,8 @@
 // WebGL2 renderer: shadow map, multisampled HDR target, bloom, filmic composite.
 import * as S from './shaders.js';
 import { mul, perspective, ortho, lookAt, norm, sub, cross, scale } from './math.js';
-import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, ROOM, BED, M } from './geometry.js';
+import { icosphere, buildRoom, buildGarden, buildRake, buildHandle, buildHouse, buildWalls, buildRocker, buildPour, scarerMatrix, FOUNTAIN, LAMPS, STONES, ROOM, BED, M } from './geometry.js';
 
-export const SUN_DIR = norm([-0.68, 0.5, 0.4]);
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 const QUALITY = [
   // balls closer than `near` get the finest mesh, closer than `mid` the next
@@ -30,9 +29,10 @@ export class Renderer {
       blur: this.program(S.VS_FULL, S.FS_BLUR),
       post: this.program(S.VS_FULL, S.FS_POST),
       sky: this.program(S.VS_FULL, S.FS_SKY),
+      fly: this.program(S.VS_FLY, S.FS_FLY),
     };
     const room = buildRoom();
-    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()), house: this.mesh(buildHouse()), rocker: this.mesh(buildRocker()), pour: this.mesh(buildPour()) };
+    this.meshes = { room: this.mesh(room), pit: this.mesh(pick(room, [M.VINYL, M.VINYL2])), garden: this.mesh(buildGarden()), rake: this.mesh(buildRake()), handle: this.mesh(buildHandle()), house: this.mesh(buildHouse()), walls: this.mesh(buildWalls()), rocker: this.mesh(buildRocker()), pour: this.mesh(buildPour()) };
     this.emptyVao = gl.createVertexArray();
     // instance streams by distance (near, mid, far) plus everything for the shadow map
     this.batches = [0, 1, 2, 3].map(() => ({ buf: gl.createBuffer(), vao: null, indices: 0, count: 0, data: new Float32Array(0) }));
@@ -249,7 +249,7 @@ export class Renderer {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, BED.w, y1 - y0 + 1, gl.RED, gl.FLOAT, view);
   }
 
-  // o: { scene: 0|1, cam: {eye,target,fov}, rake: matrix|null, time, bloom, grain }
+  // o: { scene: 0|1, cam: {eye,target,fov}, rake: matrix|null, day (garden light), time, bloom, grain }
   render(o) {
     const gl = this.gl;
     const viewProj = mul(perspective(o.cam.fov, this.width / this.height, 0.05, 60), lookAt(o.cam.eye, o.cam.target));
@@ -257,8 +257,8 @@ export class Renderer {
     if (o.scene === 0) {
       lightVP = mul(ortho(-5.6, 5.6, -5.6, 5.6, 0.5, 9), lookAt([0.9, 6, 1.5], [0, 0, 0], [0, 0, -1]));
     } else {
-      const c = [0, 0, -0.2];
-      lightVP = mul(ortho(-7, 7, -5.5, 5.5, 1, 20), lookAt([c[0] + SUN_DIR[0] * 8, SUN_DIR[1] * 8, c[2] + SUN_DIR[2] * 8], c));
+      const c = [0, 0, -0.2], sun = o.day.light;
+      lightVP = mul(ortho(-7, 7, -5.5, 5.5, 1, 20), lookAt([c[0] + sun[0] * 9, sun[1] * 9, c[2] + sun[2] * 9], c));
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.fbo);
@@ -274,7 +274,7 @@ export class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaa.fbo);
     gl.viewport(0, 0, this.width, this.height);
     if (o.scene === 0) gl.clearColor(0.02, 0.018, 0.016, 1);
-    else gl.clearColor(0.62, 0.60, 0.55, 1);
+    else gl.clearColor(...o.day.horizon, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (o.scene === 1) this.sky(o);
     this.drawScene(o, viewProj, lightVP, false);
@@ -293,7 +293,14 @@ export class Renderer {
     gl.uniform3fv(p.u.uF, f);
     gl.uniform3fv(p.u.uR, scale(r, t * this.width / this.height));
     gl.uniform3fv(p.u.uU, scale(u, t));
-    gl.uniform3fv(p.u.uSunDir, SUN_DIR);
+    const d = o.day;
+    gl.uniform3fv(p.u.uZenith, d.zenith);
+    gl.uniform3fv(p.u.uFog, d.horizon);
+    gl.uniform3fv(p.u.uGlow, d.glow);
+    gl.uniform3fv(p.u.uDisc, d.disc);
+    gl.uniform3fv(p.u.uDiscDir, d.discDir);
+    gl.uniform1f(p.u.uNight, d.night);
+    gl.uniform1f(p.u.uTime, o.time);
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(true);
@@ -310,7 +317,17 @@ export class Renderer {
     if (u.uLightViewProj) gl.uniformMatrix4fv(u.uLightViewProj, false, lightVP);
     if (u.uEye) gl.uniform3fv(u.uEye, o.cam.eye);
     if (u.uScene) gl.uniform1i(u.uScene, o.scene);
-    if (u.uSunDir) gl.uniform3fv(u.uSunDir, SUN_DIR);
+    const d = o.day;
+    if (d) {
+      if (u.uSunDir) gl.uniform3fv(u.uSunDir, d.light);
+      if (u.uSunCol) gl.uniform3fv(u.uSunCol, d.sun);
+      if (u.uAmbSky) gl.uniform3fv(u.uAmbSky, d.ambSky);
+      if (u.uAmbGround) gl.uniform3fv(u.uAmbGround, d.ambGround);
+      if (u.uFog) gl.uniform3fv(u.uFog, d.horizon);
+      if (u.uZenith) gl.uniform3fv(u.uZenith, d.zenith);
+      if (u.uNight) gl.uniform1f(u.uNight, d.night);
+    }
+    if (u.uLantern) gl.uniform3f(u.uLantern, -3.25, 0.77, -1.55);
     if (u.uRoom) gl.uniform2f(u.uRoom, ROOM.x, ROOM.z);
     if (u.uPit) gl.uniform3f(u.uPit, ROOM.pitX, ROOM.pitZ0, ROOM.pitZ1);
     if (u.uSandY) gl.uniform1f(u.uSandY, BED.y);
@@ -354,6 +371,7 @@ export class Renderer {
       gl.disable(gl.CULL_FACE);
     } else {
       this.drawMesh(meshProg, this.meshes.garden, IDENTITY, o, vp, lvp, depthOnly);
+      if (!depthOnly) this.drawMesh(meshProg, this.meshes.walls, IDENTITY, o, vp, lvp, false);
       this.drawMesh(meshProg, this.meshes.rocker, scarerMatrix(o.scarer), o, vp, lvp, depthOnly);
       if (!depthOnly) {
         this.drawMesh(meshProg, this.meshes.house, IDENTITY, o, vp, lvp, false);
@@ -374,6 +392,14 @@ export class Renderer {
       this.use(this.p.drift, o, vp, lvp, false);
       gl.bindVertexArray(this.driftVao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 22);
+      if (o.day.night > 0.7) {
+        // fireflies: the same seeds, drawn as soft additive lights
+        const f = this.use(this.p.fly, o, vp, lvp, false);
+        gl.uniform1f(f.uAspect, this.width / this.height);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 22);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+      }
     }
     gl.bindVertexArray(null);
   }
@@ -412,7 +438,8 @@ export class Renderer {
     gl.uniform1f(P.u.uBloom, o.bloom);
     gl.uniform1f(P.u.uGrain, o.grain);
     gl.uniform1f(P.u.uTime, o.time);
-    gl.uniform1f(P.u.uExposure, o.scene === 0 ? 0.92 : 0.82);
+    gl.uniform1f(P.u.uExposure, o.scene === 0 ? 0.92 : o.day.exposure);
+    gl.uniform1f(P.u.uMoonlit, o.scene === 0 ? 0 : o.day.night);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     for (let i = 2; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
     gl.bindVertexArray(null);

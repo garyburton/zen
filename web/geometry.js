@@ -209,10 +209,6 @@ export function buildGarden() {
   g.box(X + 0.075, 0.035, 0, 0.15, 0.13, Z * 2, M.CEDAR, 0.02);
   // veranda boards in the foreground
   for (let i = 0; i < 11; i++) g.box(0, -0.02, Z + 0.34 + i * 0.245, 11, 0.07, 0.232, M.PLANK, 0.008);
-  // earthen walls with posts and tiled caps close the garden on three sides
-  wallRun(g, 'x', -3.05, -5.4, 5.4, 1);
-  wallRun(g, 'z', -5.4, -3.05, 4.7, 1);
-  wallRun(g, 'z', 5.4, -3.05, 4.7, -1);
   // stones set into the gravel, each with a mossy skirt
   STONES.forEach(([x, z, r, h], i) => {
     g.blob([x, BED.y + h * 0.3, z], r * 0.98, h, r * 0.9, M.ROCK, 0.17, 3 + i * 5.3, 4, true);
@@ -274,6 +270,16 @@ function maple(g, x, z, s) {
       leaf(g, [c[0] + Math.sin(ph) * Math.cos(th) * k * 1.25, c[1] + Math.cos(ph) * k * 0.55, c[2] + Math.sin(ph) * Math.sin(th) * k], 0.075 * s, 0.05 * s, M.LEAF);
     }
   }
+}
+
+// earthen walls with posts and tiled caps close the garden on three sides. Kept apart from
+// the other scenery so a low sun is not blocked by them.
+export function buildWalls() {
+  const g = new Mesh();
+  wallRun(g, 'x', -3.05, -5.4, 5.4, 1);
+  wallRun(g, 'z', -5.4, -3.05, 4.7, 1);
+  wallRun(g, 'z', 5.4, -3.05, 4.7, -1);
+  return g.data();
 }
 
 function wallRun(g, axis, at, from, to, face) {
