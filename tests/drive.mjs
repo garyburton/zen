@@ -60,11 +60,11 @@ async function main() {
   if (which === 'audio') {
     // render each garden sound offline and confirm it produces signal
     await open('');
-    for (const [name, call] of [['water', 'a.water(1, 0)'], ['splash', 'a.splash(1, 0)'], ['clack', 'a.clack(1, 0)'], ['rake', 'a.rakeSet(true)']]) {
+    for (const [name, call] of [['water', 'a.water(1, 0)'], ['splash', 'a.splash(1, 0)'], ['clack', 'a.clack(1, 0)'], ['rake', 'a.rakeSet(true)'], ['birds', 'a.birds(1); a.nextBird = 0.1; a.birds(1)'], ['garden-idle', 'a.lastPad = 0']]) {
       const r = await js(`(async () => {
         const { ZenAudio } = await import('./audio.js');
         window.AudioContext = function () { return new OfflineAudioContext(2, 44100, 44100); };
-        const a = new ZenAudio(); a.start(); a.droneGain.gain.value = 0;
+        const a = new ZenAudio(); a.setMode(1); a.start(); a.droneGain.gain.value = 0; a.airGain.gain.value = 0;
         ${call};
         const d = (await a.ctx.startRendering()).getChannelData(0);
         let peak = 0, sq = 0; for (const v of d) { peak = Math.max(peak, Math.abs(v)); sq += v * v; }

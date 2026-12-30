@@ -36,6 +36,7 @@ export class ZenAudio {
     const ab = ctx.createBiquadFilter(); ab.type = 'bandpass'; ab.frequency.value = 400; ab.Q.value = 0.5;
     const ag = ctx.createGain(); ag.gain.value = 0.04;
     air.connect(ab); ab.connect(ag); ag.connect(this.master); air.start();
+    this.airGain = ag;
 
     // roll bed (ball mode)
     const roll = ctx.createBufferSource(); roll.buffer = nb; roll.loop = true;
@@ -59,11 +60,14 @@ export class ZenAudio {
 
   setMode(mode) {
     this.mode = mode;
-    // hush the drone in the garden so the water can be heard
-    if (this.droneGain) this.droneGain.gain.setTargetAtTime(mode === 1 ? 0.035 : 0.1, this.ctx.currentTime, 0.4);
+    // the garden is left to its own sounds: no drone or room tone there
+    if (!this.droneGain) return;
+    const t = this.ctx.currentTime;
+    this.droneGain.gain.setTargetAtTime(mode === 1 ? 0 : 0.1, t, 0.4);
+    this.airGain.gain.setTargetAtTime(mode === 1 ? 0 : 0.04, t, 0.4);
   }
 
-  // Trickling water: a soft hiss of the stream plus a random patter of little drops.
+  // Trickling water: a random patter of little drops.
   water(level, pan) {
     const ctx = this.ctx; if (!ctx) return;
     const t = ctx.currentTime;
@@ -72,15 +76,6 @@ export class ZenAudio {
       this.waterGain = ctx.createGain(); this.waterGain.gain.value = 0;
       this.waterPan = ctx.createStereoPanner();
       this.waterGain.connect(this.waterPan); this.waterPan.connect(this.master);
-      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      const band = ctx.createBiquadFilter(); band.type = 'bandpass'; band.frequency.value = 2400; band.Q.value = 0.9;
-      const hiss = ctx.createGain(); hiss.gain.value = 0.055;
-      // slow wobble so the stream never sounds like static
-      for (const [f, depth] of [[0.9, 420], [2.7, 260]]) {
-        const lfo = ctx.createOscillator(); lfo.frequency.value = f;
-        const g = ctx.createGain(); g.gain.value = depth; lfo.connect(g); g.connect(band.frequency); lfo.start();
-      }
-      src.connect(band); band.connect(hiss); hiss.connect(this.waterGain); src.start();
       this.nextDrip = t;
     }
     this.waterGain.gain.setTargetAtTime(level, t, 0.15);
@@ -88,9 +83,45 @@ export class ZenAudio {
     if (!level) { this.nextDrip = t; return; }
     if (this.nextDrip < t - 0.2) this.nextDrip = t;
     while (this.nextDrip < t + 0.1) {
-      this.blip(this.waterGain, this.nextDrip, 480 + Math.random() ** 2 * 1300, 0.02 + Math.random() * 0.045, 0.03 + Math.random() * 0.05);
-      this.nextDrip += 0.03 + Math.random() * 0.11;
+      this.blip(this.waterGain, this.nextDrip, 480 + Math.random() ** 2 * 1300, 0.035 + Math.random() * 0.06, 0.03 + Math.random() * 0.05);
+      this.nextDrip += 0.025 + Math.random() * 0.085;
     }
+  }
+
+  // Birds at dawn and dusk: now and then a short call from somewhere around the garden.
+  birds(level) {
+    const ctx = this.ctx; if (!ctx) return;
+    const t = ctx.currentTime;
+    if (level <= 0.02) { this.nextBird = 0; return; }
+    if (!this.nextBird) this.nextBird = t + 0.2 + Math.random();
+    if (t + 0.1 < this.nextBird) return;
+    const start = Math.max(t, this.nextBird);
+    // further birds are quieter and duller
+    const far = Math.random();
+    const out = ctx.createStereoPanner(); out.pan.value = Math.random() * 1.6 - 0.8;
+    const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 9000 - far * 5500;
+    out.connect(air); air.connect(this.master);
+    const loud = (0.055 - far * 0.032) * (0.5 + 0.5 * level);
+    const base = 2200 + Math.random() * 1500;
+    const kind = Math.floor(Math.random() * 3);
+    if (kind === 0) {          // quick repeated chirps
+      const n = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) this.chirp(out, start + i * 0.14, base * 1.35, base, loud, 0.07);
+    } else if (kind === 1) {   // two clear whistled notes, the second lower
+      this.chirp(out, start, base, base * 1.02, loud, 0.24);
+      this.chirp(out, start + 0.32, base * 0.82, base * 0.8, loud * 0.8, 0.3);
+    } else {                   // a short rising trill
+      for (let i = 0; i < 9; i++) this.chirp(out, start + i * 0.055, base * (0.9 + i * 0.025), base * (1.12 + i * 0.025), loud * 0.7, 0.04);
+    }
+    this.nextBird = start + (1.2 + Math.random() * 3.5) / level;
+  }
+
+  chirp(out, t, from, to, level, len) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level, t + len * 0.25); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + len + 0.02);
   }
 
   // one water bubble: a short sine that rises in pitch
@@ -218,6 +249,6 @@ export class ZenAudio {
       const rs = Math.max(0, Math.min(1, rakeSpeed / 0.9));
       if (this.rakeGain) this.rakeGain.gain.setTargetAtTime(rs * 0.11 * (rakeContact > 0.5 ? 0.55 : 1), t, 0.05);
     }
-    if (t - this.lastPad > 7 + Math.random() * 5) { this.lastPad = t; this.padNote(); }
+    if (this.mode === 0 && t - this.lastPad > 7 + Math.random() * 5) { this.lastPad = t; this.padNote(); }
   }
 }

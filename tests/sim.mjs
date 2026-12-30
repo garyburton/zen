@@ -138,7 +138,7 @@ check(inside === 0, 'the rake head stays out of the stones');
 e.zen_smooth_sand(sp); step(200); refresh();
 check(height.every((v) => Math.abs(v - L[13]) < 0.001), 'smoothing flattens the sand');
 // ---- the garden's day -------------------------------------------------------------
-const { daylight, hourAt, DAY_SECONDS } = await import('../web/daylight.js');
+const { daylight, hourAt, birdsong, DAY_SECONDS } = await import('../web/daylight.js');
 let jump = 0, at18 = 0, lightSwap = 0, prev = daylight(hourAt(0));
 for (let s = 0.1; s <= DAY_SECONDS + 1; s += 0.1) {
   const d = daylight(hourAt(s));
@@ -151,5 +151,6 @@ for (let s = 0.1; s <= DAY_SECONDS + 1; s += 0.1) {
 check(jump < 0.03, `the light changes smoothly (largest step ${jump.toFixed(4)} per tenth of a second)`);
 check(lightSwap < 0.05, `sun and moon trade places in the dark (brightness ${lightSwap.toFixed(3)})`);
 check(at18 > 60 && at18 < 150, `sunset arrives ${Math.round(at18)} s after entering`);
+check(birdsong(6.3) === 1 && birdsong(18) > 0.5 && birdsong(12) === 0 && birdsong(23) === 0, 'birds sing at dawn and sundown only');
 console.log(fail ? `${fail} FAILED` : 'ALL OK');
 process.exit(fail ? 1 : 0);

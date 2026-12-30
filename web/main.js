@@ -2,7 +2,7 @@ import { createZen } from './wasm.js';
 import { Renderer } from './renderer.js';
 import { configure, BED, FOUNTAIN } from './geometry.js';
 import { ZenAudio } from './audio.js';
-import { daylight, hourAt } from './daylight.js';
+import { daylight, hourAt, birdsong } from './daylight.js';
 import { add, sub, norm, cross } from './math.js';
 
 const $ = (s) => document.querySelector(s);
@@ -172,6 +172,7 @@ function toTitle() {
   for (const s of ['#hud', '#pause', '#settings', '#rest', '#legend', '#progress', '#reticle', '#smooth', '#rake', '#touch']) $(s).classList.add('hidden');
   $('#title').classList.remove('hidden');
   zen.init(settings.quality, 0, 1234);
+  audio.setMode(0);
   audio.water(0, 0);
 }
 
@@ -217,7 +218,7 @@ function frame(now) {
     cam = gardenCamera();
     const s = zen.sand();
     if (s) renderer.uploadSandRows(s.y0, s.y1, s.view);
-    if (!paused) { scarer(dt); gardenSeconds += dt; }
+    if (!paused) { scarer(dt); audio.birds(birdsong(gardenHour())); gardenSeconds += dt; }
     matrix = rakeMatrices();
   }
 

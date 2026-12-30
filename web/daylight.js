@@ -54,6 +54,12 @@ function span(list, hour) {
   return [a, b, Math.min(1, Math.max(0, (hour - a[0]) / (b[0] - a[0])))];
 }
 
+// how busy the birds are (0..1): the dawn chorus, and a gentler one around sundown
+export function birdsong(hour) {
+  const bell = (from, full, until, gone) => Math.max(0, Math.min(1, (hour - from) / (full - from), (gone - hour) / (gone - until)));
+  return Math.max(bell(5.0, 5.9, 7.6, 9.2), 0.7 * bell(16.2, 17.2, 18.8, 19.9));
+}
+
 export function daylight(hour) {
   const h = ((hour % 24) + 24) % 24;
   const [a, b, t] = span(KEYS, h);

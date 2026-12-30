@@ -23,7 +23,7 @@ bash scripts/serve.sh 8080
 - **Sand garden** (first person) - walk about, press Space / click (or the **Set rake down** button) to put the
   rake on the sand; the grooves follow wherever you move it, by walking or looking. Press again to lift.
   R or **Smooth the sand** levels it. The garden runs a 10 minute day: you arrive at 4pm, sunset follows,
-  then a moonlit night with lantern and fireflies, and sunrise. Settings can hold it at one time. Trickling water and a shishi-odoshi (deer scarer) knock nearby.
+  then a moonlit night with lantern and fireflies, and sunrise, with birdsong around sunrise and sundown. Settings can hold it at one time. Trickling water and a shishi-odoshi (deer scarer) knock nearby.
 
 ## Layout
 
