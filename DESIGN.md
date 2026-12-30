@@ -1,3 +1,8 @@
+> **v2 (supersedes the sections below where they differ).** Ball pit is a first-person 3D playroom in the
+> spirit of *Playrooms* (without the horror): pale panelled walls, acoustic ceiling, hanging strip lights,
+> five-colour balls with true 3D physics, a padded pit to fill. Sand garden is a 3D autumn karesansui with
+> plaster wall, lantern, maples, bamboo, veranda and an on-screen wooden rake. See README for controls.
+
 # Zen — Game Design & Technical Spec
 
 Two calm modes, one Blood (0.0.26) wasm simulation core, one WebGL2 renderer, one static page.

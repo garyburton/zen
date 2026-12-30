@@ -131,14 +131,16 @@ export class ZenAudio {
   // called each frame with the wasm audio pull
   update(a, dt) {
     const ctx = this.ctx; if (!ctx) return;
-    const [impacts, energy, pourCount, pourX, pourZ, meanSpeed, rakeSpeed, rakeContact] = a;
+    const [impacts, energy, pourCount, picks, playerX, meanSpeed, rakeSpeed, rakeContact] = a;
     const t = ctx.currentTime;
     if (this.mode === 0) {
       if (impacts > 0.5) {
         const n = Math.min(3, Math.ceil(impacts));
-        for (let i = 0; i < n; i++) this.ping(0.04 + Math.min(0.12, energy * 0.02), 180 + Math.random() * 240, Math.max(-1, Math.min(1, (pourX || 0) / 6.5)) * 0.8);
+        for (let i = 0; i < n; i++) this.ping(0.025 + Math.min(0.09, energy * 0.02), 180 + Math.random() * 240, (Math.random() - 0.5) * 0.7);
       }
       if (pourCount > 5) this.pourBurst(pourCount);
+      // a soft rising tick as each ball lands in your arms
+      if (picks > 0 && t - (this.lastPick || 0) > 0.045) { this.lastPick = t; this.ping(0.035, 420 + Math.random() * 260, (Math.random() - 0.5) * 0.4); }
       const roll = Math.max(0, Math.min(1, (meanSpeed - 0.15) / 1.2));
       if (this.rollGain) this.rollGain.gain.setTargetAtTime(roll * 0.10, t, 0.24);
       if (this.rakeGain) this.rakeGain.gain.setTargetAtTime(0, t, 0.1);

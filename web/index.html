@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <title>Zen</title>
+<link rel="icon" href="data:," />
 <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -21,17 +22,22 @@
     </div>
   </header>
 
-  <div id="progress" class="hidden" aria-label="Pit empty">
-    <svg viewBox="0 0 44 44" width="44" height="44">
+  <div id="progress" class="hidden">
+    <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
       <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(242,234,217,0.15)" stroke-width="3" />
       <circle id="prog-ring" cx="22" cy="22" r="18" fill="none" stroke="#E7A977" stroke-width="3"
               stroke-linecap="round" transform="rotate(-90 22 22)" stroke-dasharray="113.1" stroke-dashoffset="113.1" />
     </svg>
-    <span id="progress-label">0%</span>
+    <div><span id="progress-label">0% in the pit</span><span id="hands"></span></div>
   </div>
 
-  <div id="legend" class="hidden">Hold to gather · Release to pour · Right-drag to let go</div>
-  <div id="legend-sand" class="hidden">Drag to rake · Shift-drag to swirl · Right-drag to smooth</div>
+  <div id="reticle" class="hidden"></div>
+  <div id="touch" class="hidden">
+    <div id="stick"><div id="nub"></div></div>
+    <button id="pour">Pour</button>
+  </div>
+  <button id="smooth" class="btn hidden">Smooth the sand</button>
+  <div id="legend" class="hidden"></div>
   <div id="fps" class="hidden"></div>
 
   <section id="title">
@@ -41,15 +47,15 @@
       <button class="card" data-mode="0">
         <span class="k">01</span>
         <h2>Ball pit</h2>
-        <p>Gather the scattered balls and refill the pit.</p>
+        <p>Wander the playroom, gather armfuls of balls and pour them home.</p>
       </button>
       <button class="card" data-mode="1">
         <span class="k">02</span>
         <h2>Sand garden</h2>
-        <p>Rake quiet patterns around the stones.</p>
+        <p>Draw a wooden rake through gravel in an autumn garden.</p>
       </button>
     </div>
-    <p class="hint">Esc pause · Space pour · 1 / 2 choose a room</p>
+    <p class="hint">Esc pause · 1 / 2 choose a room</p>
   </section>
 
   <section id="settings" class="panel hidden">

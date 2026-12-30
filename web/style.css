@@ -41,12 +41,33 @@ html, body {
 #progress span { font-size: 12px; letter-spacing: 0.14em; opacity: 0.75; font-variant-numeric: tabular-nums; }
 #prog-ring { transition: stroke-dashoffset 0.35s ease; }
 
-#legend, #legend-sand {
-  position: absolute; bottom: 88px; left: 50%; transform: translateX(-50%);
-  font-size: 12px; letter-spacing: 0.08em; opacity: 0.72; white-space: nowrap;
-  background: rgba(20, 15, 28, 0.55); padding: 6px 16px; border-radius: 999px;
+#legend {
+  position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
+  font-size: 12px; letter-spacing: 0.08em; width: max-content; max-width: calc(100vw - 32px); text-align: center;
+  background: rgba(20, 15, 28, 0.62); padding: 7px 16px; border-radius: 999px;
   backdrop-filter: blur(8px); transition: opacity 0.8s ease;
 }
+#progress { background: rgba(20, 15, 28, 0.66); padding: 7px 18px 7px 9px; border-radius: 999px; backdrop-filter: blur(8px); white-space: nowrap; }
+#progress #hands:empty { display: none; }
+#progress div { display: flex; flex-direction: column; gap: 3px; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+#reticle {
+  position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px;
+  border: 1.5px solid rgba(255, 250, 240, 0.8); border-radius: 50%; box-shadow: 0 0 6px rgba(0,0,0,0.5);
+}
+#smooth { position: absolute; right: 22px; bottom: 26px; pointer-events: auto; background: rgba(20, 15, 28, 0.6); }
+#touch { position: absolute; inset: 0; }
+#stick {
+  position: absolute; left: 24px; bottom: 26px; width: 112px; height: 112px; border-radius: 50%;
+  background: rgba(20, 15, 28, 0.4); border: 1px solid var(--rule); pointer-events: auto; touch-action: none;
+}
+#nub { position: absolute; left: 34px; top: 34px; width: 44px; height: 44px; border-radius: 50%; background: rgba(242, 234, 217, 0.55); }
+#ui #pour {
+  position: absolute; right: 24px; bottom: 42px; width: 84px; height: 84px; border-radius: 50%;
+  background: rgba(20, 15, 28, 0.55); border: 1.5px solid var(--rule); color: var(--paper);
+  font-size: 15px; letter-spacing: 0.08em; touch-action: none; opacity: 0.55;
+}
+#ui #pour.ready { opacity: 1; border-color: var(--accent); background: rgba(120, 76, 50, 0.75); }
+#ui .hidden button, #ui .hidden #stick { pointer-events: none !important; }
 #fps { position: absolute; top: 68px; right: 22px; font-size: 11px; opacity: 0.6; font-variant-numeric: tabular-nums; }
 
 /* ---- title ---- */
@@ -57,7 +78,7 @@ html, body {
 }
 #title::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse 62% 58% at 50% 52%, rgba(17, 12, 23, 0.88) 0%, rgba(17, 12, 23, 0.80) 42%, rgba(17, 12, 23, 0.42) 74%, rgba(17, 12, 23, 0.12) 100%);
+  background: radial-gradient(ellipse 55% 55% at 50% 52%, rgba(17, 12, 23, 0.66) 0%, rgba(17, 12, 23, 0.48) 50%, rgba(17, 12, 23, 0.08) 100%);
 }
 #title > * { position: relative; z-index: 1; }
 h1 {
@@ -68,6 +89,7 @@ h1 {
 #title .sub { margin: 0 0 26px; font-size: 13px; letter-spacing: 0.34em; text-transform: uppercase; opacity: 0.65; }
 .cards { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; padding: 0 18px; }
 .card {
+  display: flex; flex-direction: column; justify-content: flex-start;
   width: 270px; padding: 26px 24px 24px; text-align: left; cursor: pointer;
   background: var(--glass); border: 1px solid var(--rule); border-radius: 16px;
   color: var(--paper); backdrop-filter: blur(10px);
@@ -77,7 +99,7 @@ h1 {
 .card .k { font-size: 11px; letter-spacing: 0.2em; opacity: 0.55; }
 .card h2 { font-family: Georgia, serif; font-weight: 500; font-size: 25px; margin: 8px 0 8px; }
 .card p { margin: 0; font-size: 13.5px; line-height: 1.5; opacity: 0.72; }
-.hint { margin-top: 26px; font-size: 11.5px; letter-spacing: 0.1em; opacity: 0.62; }
+.hint { margin-top: 26px; font-size: 11.5px; letter-spacing: 0.1em; background: rgba(20, 15, 28, 0.66); padding: 6px 16px; border-radius: 999px; }
 
 /* ---- panels ---- */
 .panel {
@@ -114,3 +136,9 @@ h1 {
   .card { width: min(320px, calc(100vw - 36px)); }
   .hint { display: none; }
 }
+
+/* phones: keep the bottom corners for the thumbs */
+body.touch #progress { bottom: auto; top: calc(68px + env(safe-area-inset-top)); }
+body.touch #legend { bottom: calc(158px + env(safe-area-inset-bottom)); text-wrap: balance; border-radius: 16px; }
+body.touch #smooth { right: 50%; transform: translateX(50%); white-space: nowrap; }
+body.touch #legend, body.touch #progress { pointer-events: none; }

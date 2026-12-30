@@ -1,47 +1,35 @@
 namespace zen
 
+// Raked gravel: a 1 cm heightfield. A rake head with five tines carves
+// grooves along the direction of travel; steep sides slump (angle of repose).
+
 const SAND_OX: f32 = -2.56
 const SAND_OZ: f32 = -1.92
 const SAND_CW: f32 = 0.01
-const SAND_T: f32 = 0.0058
-const SAND_DT: f32 = 0.0082
-const RAKE_R: f32 = 0.11
-const RAKE_P: f32 = 0.035
+const SAND_H: f32 = 0.040
+const GROOVE: f32 = 0.011
+const TINE_P: f32 = 0.075
+const HEAD_HALF: f32 = 0.1875
+const SLUMP: f32 = 0.0078
+const SLUMP_D: f32 = 0.0110
+const TAU: f32 = 6.2831853
 
-fn sand_base(x: f32, zz: f32) -> f32 {
-    0.006 + 0.003 * (0.8 * x + 0.7).sin() * (1.1 * zz + 0.3).sin() + 0.002 * (3.1 * x).sin() * (2.7 * zz).sin()
+fn stone(mut z: Zen, i: u32, x: f32, zz: f32, r: f32) {
+    z.stones_x[i] = x
+    z.stones_z[i] = zz
+    z.stones_r[i] = r
+}
+
+fn ridge(d: f32) -> f32 {
+    SAND_H - GROOVE * (TAU * d / TINE_P).cos()
 }
 
 fn init_sand(mut z: Zen) {
-    // stones from DESIGN.md §5.1
-    z.stones_x[0] = -1.35
-    z.stones_z[0] = -0.55
-    z.stones_r[0] = 0.34
-    z.stones_h[0] = 0.16
-    z.stones_x[1] = 0.95
-    z.stones_z[1] = -0.75
-    z.stones_r[1] = 0.26
-    z.stones_h[1] = 0.12
-    z.stones_x[2] = 1.55
-    z.stones_z[2] = 0.60
-    z.stones_r[2] = 0.38
-    z.stones_h[2] = 0.20
-    z.stones_x[3] = -0.55
-    z.stones_z[3] = 0.85
-    z.stones_r[3] = 0.22
-    z.stones_h[3] = 0.10
-    z.stones_x[4] = -2.05
-    z.stones_z[4] = 0.75
-    z.stones_r[4] = 0.16
-    z.stones_h[4] = 0.08
-    z.stones_x[5] = 0.15
-    z.stones_z[5] = 0.05
-    z.stones_r[5] = 0.14
-    z.stones_h[5] = 0.07
-    z.stones_x[6] = 0.45
-    z.stones_z[6] = 1.15
-    z.stones_r[6] = 0.30
-    z.stones_h[6] = 0.15
+    stone(mut z, 0, -1.30, -0.55, 0.34)
+    stone(mut z, 1, -0.86, -0.28, 0.16)
+    stone(mut z, 2, 1.28, 0.34, 0.38)
+    stone(mut z, 3, 1.76, 0.02, 0.17)
+    stone(mut z, 4, 0.34, -1.12, 0.21)
 
     let row: u32 = 0
     while row < GRID_H {
@@ -49,159 +37,63 @@ fn init_sand(mut z: Zen) {
         let col: u32 = 0
         while col < GRID_W {
             let wx = SAND_OX + (col.to_f32() + 0.5) * SAND_CW
-            let h = sand_base(wx, wz)
-            let i = row * GRID_W + col
-            z.sand_h0[i] = h
-            z.sand[i] = h
-            let m: u8 = 0
+            let gap: f32 = 99.0
             let s: u32 = 0
             while s < STONE_N {
                 let dx = wx - z.stones_x[s]
                 let dz = wz - z.stones_z[s]
-                let rr = z.stones_r[s] + 0.02
-                if dx * dx + dz * dz < rr * rr { m = 1 }
+                gap = minf(gap, (dx * dx + dz * dz).sqrt() - z.stones_r[s])
                 s = s + 1
             }
-            z.stone_mask[i] = m
+            let i = row * GRID_W + col
+            // the garden starts freshly raked: rings by the stones, lines elsewhere
+            z.sand[i] = if gap < 0.32 { ridge(gap) } else { ridge(wz) }
+            z.stone_mask[i] = if gap < -0.02 { 1 } else { 0 }
             col = col + 1
         }
         row = row + 1
     }
     z.relax_y0 = 999
     z.relax_y1 = 0
-    z.sand_y0 = 999
-    z.sand_y1 = 0
+    z.sand_y0 = 0
+    z.sand_y1 = GRID_H - 1
     z.relax_ticks = 0
-    z.smooth = 0
-    z.carried = 0
-    z.in_pit = 0
     z.fill = 0.0
 }
 
 fn mark_rows(mut z: Zen, y0: u32, y1: u32) {
-    // upload range
-    if z.sand_y0 > z.sand_y1 {
-        z.sand_y0 = y0
-        z.sand_y1 = y1
-    } else {
-        if y0 < z.sand_y0 { z.sand_y0 = y0 }
-        if y1 > z.sand_y1 { z.sand_y1 = y1 }
+    if y0 < z.sand_y0 { z.sand_y0 = y0 }
+    if y1 > z.sand_y1 || z.sand_y0 > z.sand_y1 { z.sand_y1 = y1 }
+    if y0 < z.relax_y0 { z.relax_y0 = y0 }
+    if y1 > z.relax_y1 || z.relax_y0 > z.relax_y1 { z.relax_y1 = y1 }
+}
+
+fn slump(mut z: Zen, i: u32, ni: u32, limit: f32) {
+    if z.stone_mask[ni] != 0 { return }
+    let d = z.sand[i] - z.sand[ni]
+    if d > limit {
+        let f = 0.2 * (d - limit)
+        z.sand[i] = z.sand[i] - f
+        z.sand[ni] = z.sand[ni] + f
+    } else if d < -limit {
+        let f = 0.2 * (-d - limit)
+        z.sand[i] = z.sand[i] + f
+        z.sand[ni] = z.sand[ni] - f
     }
 }
 
-fn mark_relax(mut z: Zen, y0: u32, y1: u32) {
-    if z.relax_y0 > z.relax_y1 {
-        z.relax_y0 = y0
-        z.relax_y1 = y1
-    } else {
-        if y0 < z.relax_y0 { z.relax_y0 = y0 }
-        if y1 > z.relax_y1 { z.relax_y1 = y1 }
-    }
-}
-
+// each neighbouring pair is visited once
 fn relax_rows(mut z: Zen, y0: u32, y1: u32) {
-    let row = if y0 > 0 { y0 - 1 } else { 0 }
-    let last = if y1 < GRID_H - 1 { y1 + 1 } else { GRID_H - 1 }
-    let t = SAND_T
-    let td = SAND_DT
-    while row <= last {
-        let col: u32 = 0
-        while col < GRID_W {
+    let row = y0
+    while row <= y1 && row < GRID_H - 1 {
+        let col: u32 = 1
+        while col < GRID_W - 1 {
             let i = row * GRID_W + col
             if z.stone_mask[i] == 0 {
-                let h = z.sand[i]
-                let nh = h
-                // axial neighbours
-                if col > 0 {
-                    let ni = i - 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > t {
-                            let f = 0.25 * (d - t)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if col + 1 < GRID_W {
-                    let ni = i + 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > t {
-                            let f = 0.25 * (d - t)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if row > 0 {
-                    let ni = i - GRID_W
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > t {
-                            let f = 0.25 * (d - t)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if row + 1 < GRID_H {
-                    let ni = i + GRID_W
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > t {
-                            let f = 0.25 * (d - t)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                // diagonals
-                if col > 0 && row > 0 {
-                    let ni = i - GRID_W - 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > td {
-                            let f = 0.177 * (d - td)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if col + 1 < GRID_W && row > 0 {
-                    let ni = i - GRID_W + 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > td {
-                            let f = 0.177 * (d - td)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if col > 0 && row + 1 < GRID_H {
-                    let ni = i + GRID_W - 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > td {
-                            let f = 0.177 * (d - td)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                if col + 1 < GRID_W && row + 1 < GRID_H {
-                    let ni = i + GRID_W + 1
-                    if z.stone_mask[ni] == 0 {
-                        let d = h - z.sand[ni]
-                        if d > td {
-                            let f = 0.177 * (d - td)
-                            nh = nh - f
-                            z.sand[ni] = z.sand[ni] + f
-                        }
-                    }
-                }
-                z.sand[i] = nh
+                slump(mut z, i, i + 1, SLUMP)
+                slump(mut z, i, i + GRID_W, SLUMP)
+                slump(mut z, i, i + GRID_W + 1, SLUMP_D)
+                slump(mut z, i, i + GRID_W - 1, SLUMP_D)
             }
             col = col + 1
         }
@@ -209,179 +101,100 @@ fn relax_rows(mut z: Zen, y0: u32, y1: u32) {
     }
 }
 
-fn fade_pass(mut z: Zen, dt_eff: f32) {
-    let tau: f32 = if z.smooth > 0 { 1.2 } else { 480.0 }
-    let k = minf(1.0, dt_eff / tau)
-    let i: u32 = 0
-    while i < GRID_N {
-        z.sand[i] = z.sand[i] + (z.sand_h0[i] - z.sand[i]) * k
-        i = i + 1
-    }
-    if z.smooth > 0 && dt_eff * 60.0 >= 8.0 {
-        z.smooth = if z.smooth > 8 { z.smooth - 8 } else { 0 }
-    }
-}
-
-fn step_sand(mut z: Zen, dt: f32) {
-    // relaxed dirty band
-    if z.relax_y0 <= z.relax_y1 {
-        relax_rows(mut z, z.relax_y0, z.relax_y1)
-        mark_rows(mut z, z.relax_y0, z.relax_y1)
-    }
+fn step_sand(mut z: Zen) {
     z.relax_ticks = z.relax_ticks + 1
-    if z.relax_ticks >= 8 {
+    if z.relax_ticks >= 3 {
         z.relax_ticks = 0
-        relax_rows(mut z, 0, GRID_H - 1)
-        fade_pass(mut z, 8.0 / 60.0)
-        mark_rows(mut z, 0, GRID_H - 1)
-        z.relax_y0 = 999
-        z.relax_y1 = 0
-    }
-    if z.smooth > 0 { z.smooth = if z.smooth > 1 { z.smooth - 1 } else { 0 } }
-    z.audio_rake_speed = z.audio_rake_speed * 0.4
-}
-
-// ---- rake strokes --------------------------------------------------------
-
-fn push_out_stones(mut z: Zen, x: f32, zz: f32) -> f32 {
-    // returns contact flag, writes adjusted position into z.ptr_x / ptr_z? no: pure helper via scratch
-    // (kept for clarity; actual work done in stamp_sample)
-    if x > -20.0 { 1.0 } else { 0.0 }
-}
-
-fn stamp_sample(mut z: Zen, ex: f32, ez: f32, dirx: f32, dirz: f32, pen: u32) -> i32 {
-    let nx = -dirz
-    let nz = dirx
-    // ring target: nearest stone to the cursor
-    let ring_s: i32 = -1
-    let ring_best: f32 = 0.95
-    let s0: u32 = 0
-    while s0 < STONE_N {
-        let dx = ex - z.stones_x[s0]
-        let dz = ez - z.stones_z[s0]
-        let d = (dx * dx + dz * dz).sqrt()
-        let rr0 = d - z.stones_r[s0] - 0.02
-        // concentric rings only when the rake is actually circling close to a stone
-        if d < ring_best && rr0 > -0.11 && rr0 < 0.13 {
-            ring_best = d
-            ring_s = s0.to_i32()
+        if z.relax_y0 <= z.relax_y1 {
+            relax_rows(mut z, z.relax_y0, z.relax_y1)
+            z.relax_y0 = 999
+            z.relax_y1 = 0
         }
-        s0 = s0 + 1
     }
-    let swirl = (z.buttons & 4) == 4
-    let reach = RAKE_R + 0.01
-    let c0 = clamp_i(((ex - reach - SAND_OX) / SAND_CW).to_i32(), 0, GRID_W.to_i32() - 1).to_u32()
-    let c1 = clamp_i(((ex + reach - SAND_OX) / SAND_CW).to_i32(), 0, GRID_W.to_i32() - 1).to_u32()
-    let r0 = clamp_i(((ez - reach - SAND_OZ) / SAND_CW).to_i32(), 0, GRID_H.to_i32() - 1).to_u32()
-    let r1 = clamp_i(((ez + reach - SAND_OZ) / SAND_CW).to_i32(), 0, GRID_H.to_i32() - 1).to_u32()
+    if z.smooth > 0 {
+        let i: u32 = 0
+        while i < GRID_N {
+            z.sand[i] = z.sand[i] + (SAND_H - z.sand[i]) * 0.035
+            i = i + 1
+        }
+        z.smooth = z.smooth - 1
+        z.sand_y0 = 0
+        z.sand_y1 = GRID_H - 1
+    }
+    z.audio_rake_speed = z.audio_rake_speed * 0.85
+}
+
+// ---- rake strokes ----------------------------------------------------------
+
+fn cell_at(v: f32, origin: f32, count: u32) -> u32 {
+    clampf((v - origin) / SAND_CW, 0.0, (count - 1).to_f32()).to_u32()
+}
+
+fn stamp(mut z: Zen, ex: f32, ez: f32, ux: f32, uz: f32, pen: u32) {
+    let reach = HEAD_HALF + 0.02
+    let c0 = cell_at(ex - reach, SAND_OX, GRID_W)
+    let c1 = cell_at(ex + reach, SAND_OX, GRID_W)
+    let r0 = cell_at(ez - reach, SAND_OZ, GRID_H)
+    let r1 = cell_at(ez + reach, SAND_OZ, GRID_H)
     let row = r0
     while row <= r1 {
-        let wz = SAND_OZ + (row.to_f32() + 0.5) * SAND_CW
+        let dz = SAND_OZ + (row.to_f32() + 0.5) * SAND_CW - ez
         let col = c0
         while col <= c1 {
-            let wx = SAND_OX + (col.to_f32() + 0.5) * SAND_CW
-            let ddx = wx - ex
-            let ddz = wz - ez
-            let dd = (ddx * ddx + ddz * ddz).sqrt()
+            let dx = SAND_OX + (col.to_f32() + 0.5) * SAND_CW - ex
             let i = row * GRID_W + col
-            let touched: u32 = 0
-            if dd <= RAKE_R && z.stone_mask[i] == 0 {
+            if z.stone_mask[i] == 0 {
                 if pen == 2 {
-                    z.sand[i] = z.sand[i] + (z.sand_h0[i] - z.sand[i]) * 0.35
-                    touched = 1
-                } else {
-                    let d_m: f32 = 0.0
-                    let ok = true
-                    if swirl {
-                        let sx = wx - z.swirl_x
-                        let sz = wz - z.swirl_z
-                        let r = (sx * sx + sz * sz).sqrt()
-                        let th = sz.atan2(sx)
-                        d_m = r - 0.05 * th
-                    } else if ring_s >= 0 {
-                        let rs = ring_s.to_u32()
-                        let sx = wx - z.stones_x[rs]
-                        let sz = wz - z.stones_z[rs]
-                        let r = (sx * sx + sz * sz).sqrt()
-                        let rr = r - z.stones_r[rs] - 0.02
-                        if rr.abs() > 0.055 { ok = false }
-                        d_m = rr
-                    } else {
-                        d_m = ddx * nx + ddz * nz
+                    // flat back of the rake
+                    if dx * dx + dz * dz < HEAD_HALF * HEAD_HALF {
+                        z.sand[i] = z.sand[i] + (SAND_H - z.sand[i]) * 0.3
                     }
-                    if ok {
-                        let q = 0.5 + 0.5 * (6.2831853 * d_m / RAKE_P).cos()
-                        let p = q.pow(1.5)
-                        let target = z.sand_h0[i] + 0.006 * p
-                        z.sand[i] = z.sand[i] + (target - z.sand[i]) * 0.55
-                        touched = 1
+                } else {
+                    let along = dx * ux + dz * uz
+                    let across = dz * ux - dx * uz
+                    if along.abs() < 0.022 && across.abs() < HEAD_HALF {
+                        z.sand[i] = z.sand[i] + (ridge(across) - z.sand[i]) * 0.7
                     }
                 }
-            }
-            if touched == 1 {
-                mark_rows(mut z, row, row)
-                mark_relax(mut z, row, row)
             }
             col = col + 1
         }
         row = row + 1
     }
-    0
+    mark_rows(mut z, r0, r1)
 }
 
-fn rake_at(mut z: Zen, x: f32, zz: f32, dirx: f32, dirz: f32, pen: u32, mut contact: u32) {
-    // push the head out of any stone
-    let ex = x
-    let ez = zz
-    let s: u32 = 0
-    while s < STONE_N {
-        let dx = ex - z.stones_x[s]
-        let dz = ez - z.stones_z[s]
-        let rr = z.stones_r[s] + 0.02
-        let d2 = dx * dx + dz * dz
-        if d2 < rr * rr {
-            let d = d2.sqrt() + 0.0001
-            ex = z.stones_x[s] + dx / d * rr
-            ez = z.stones_z[s] + dz / d * rr
-            contact = 1
-        }
-        s = s + 1
-    }
-    stamp_sample(mut z, ex, ez, dirx, dirz, pen)
-    z.audio_rake_contact = contact.to_f32()
-}
-
+// pts: (x, z, pen) triples; pen 1 = tines, 2 = smooth
 fn apply_stroke(mut z: Zen, pts: [f32]) -> u32 {
     let count = (pts.len() / 3).to_u32()
     if count < 2 || z.mode != 1 { return 0 }
     let len: f32 = 0.0
-    let contact: u32 = 0
     let k: u32 = 0
     while k + 1 < count {
         let ax = pts[k * 3]
         let az = pts[k * 3 + 1]
-        let ap = pts[k * 3 + 2].to_u32()
-        let bx = pts[k * 3 + 3]
-        let bz = pts[k * 3 + 4]
-        let bp = pts[k * 3 + 5].to_u32()
-        let dx = bx - ax
-        let dz = bz - az
+        let pen = pts[k * 3 + 5].to_u32()
+        let dx = pts[k * 3 + 3] - ax
+        let dz = pts[k * 3 + 4] - az
         let seg = (dx * dx + dz * dz).sqrt()
-        if seg > 0.0005 && seg < 0.5 {
+        if seg > 0.0005 && seg < 1.5 && pen != 0 {
             let ux = dx / seg
             let uz = dz / seg
             len = len + seg
-            let steps = clamp_i((seg / 0.004).to_i32(), 1, 200).to_u32()
-            let t = 0
+            let steps = clampf(seg / 0.012 + 1.0, 1.0, 130.0).to_u32()
+            let t: u32 = 0
             while t < steps {
                 let f = (t.to_f32() + 0.5) / steps.to_f32()
-                let px = ax + dx * f
-                let pz = az + dz * f
-                let pen = if f < 0.5 { ap } else { bp }
-                if pen != 0 && z.smooth == 0 {
-                    rake_at(mut z, px, pz, ux, uz, pen, mut contact)
-                }
+                stamp(mut z, ax + dx * f, az + dz * f, ux, uz, pen)
                 t = t + 1
+            }
+            let s: u32 = 0
+            while s < STONE_N {
+                let sx = ax + dx - z.stones_x[s]
+                let sz = az + dz - z.stones_z[s]
+                let rr = z.stones_r[s] + 0.12
+                if sx * sx + sz * sz < rr * rr { z.audio_rake_contact = 1.0 }
+                s = s + 1
             }
         }
         k = k + 1
@@ -390,19 +203,22 @@ fn apply_stroke(mut z: Zen, pts: [f32]) -> u32 {
     1
 }
 
-fn copy_sand_rows(z: Zen, mut out: [f32]) -> u64 {
+fn copy_sand_rows(mut z: Zen, mut out: [f32]) -> u64 {
     if z.sand_y0 > z.sand_y1 {
         return 0xFFFFu64 << 16
     }
-    let rows = z.sand_y1 - z.sand_y0 + 1
-    let total = rows * GRID_W
+    let y0 = z.sand_y0
+    let y1 = z.sand_y1
+    let total = (y1 - y0 + 1) * GRID_W
     let cap = out.len().to_u32()
     let lim = if total < cap { total } else { cap }
-    let base = z.sand_y0 * GRID_W
+    let base = y0 * GRID_W
     let i: u32 = 0
     while i < lim {
         out[i] = z.sand[base + i]
         i = i + 1
     }
-    z.sand_y0.to_u64() | (z.sand_y1.to_u64() << 16)
+    z.sand_y0 = 999
+    z.sand_y1 = 0
+    y0.to_u64() | (y1.to_u64() << 16)
 }
