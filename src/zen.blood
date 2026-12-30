@@ -78,6 +78,7 @@ pub struct Zen {
     swirl_x: f32
     swirl_z: f32
     fill: f32
+    pit_k: f32
     relax_ticks: u32
     sand_y0: u32
     sand_y1: u32

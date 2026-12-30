@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-const mod = new WebAssembly.Module(fs.readFileSync(new URL('../game.wasm', import.meta.url)));
+const mod = new WebAssembly.Module(fs.readFileSync(new URL('../web/zen.wasm', import.meta.url)));
 const inst = new WebAssembly.Instance(mod, { env: new Proxy({}, { get: () => () => 0 }) });
 const e = inst.exports;
 const sp = e.blood_alloc(e.zen_mem_size() >>> 0, 16) >>> 0;

@@ -1,6 +1,6 @@
 // Node smoke test for the Zen wasm core.
 import fs from 'node:fs';
-const bytes = fs.readFileSync(new URL('../game.wasm', import.meta.url));
+const bytes = fs.readFileSync(new URL('../web/zen.wasm', import.meta.url));
 const mod = new WebAssembly.Module(bytes);
 const imports = WebAssembly.Module.imports(mod);
 const inst = new WebAssembly.Instance(mod, { env: new Proxy({}, { get: () => () => 0 }) });

@@ -31,6 +31,7 @@ fn init_balls(mut z: Zen) {
     z.carried = 0
     z.splash_n = 0
     z.fill = 0.0
+    z.pit_k = 1.0
     let i: u32 = 0
     while i < n {
         let x = (next_rand(mut z) * 2.0 - 1.0) * (ROOM_X - 0.2)
@@ -183,18 +184,6 @@ fn step_balls(mut z: Zen, dt: f32) {
             if (fl & 4) == 4 {
                 z.px[i] = clampf(z.px[i], -PIT_X + r, PIT_X - r)
                 z.pz[i] = clampf(z.pz[i], -PIT_Z + r, PIT_Z - r)
-                // soft hex-lattice pull so pit balls settle into level packing
-                let rowf = z.pz[i] / 0.10392
-                let row = rowf.round()
-                let odd = (row.to_i32() & 1) == 1
-                let off = if odd { 0.06 } else { 0.0 }
-                let col = ((z.px[i] - off) / 0.12).round()
-                let lx = col * 0.12 + off
-                let lz = row * 0.10392
-                let ax = clampf((lx - z.px[i]) * 0.05, -0.006, 0.006)
-                let az = clampf((lz - z.pz[i]) * 0.05, -0.006, 0.006)
-                z.px[i] = z.px[i] + ax
-                z.pz[i] = z.pz[i] + az
             } else {
                 z.px[i] = clampf(z.px[i], -ROOM_X + r, ROOM_X - r)
                 z.pz[i] = clampf(z.pz[i], -ROOM_Z + r, ROOM_Z - r)
@@ -226,13 +215,30 @@ fn step_balls(mut z: Zen, dt: f32) {
             let nvz = (z.pz[i] - z.ppz[i]) / dt
             let sp = (nvx * nvx + nvz * nvz).sqrt()
             let sc = if sp > 2.6 { 2.6 / sp } else { 1.0 }
-            z.vx[i] = nvx * sc
-            z.vz[i] = nvz * sc
+            let vx_out = nvx * sc
+            let vz_out = nvz * sc
+            if (fl & 4) == 4 {
+                // settled pit balls: extra damping and a sleep threshold so a packed
+                // pit comes fully to rest instead of jittering forever
+                vx_out = vx_out * 0.72
+                vz_out = vz_out * 0.72
+                if sp < 0.05 {
+                    vx_out = 0.0
+                    vz_out = 0.0
+                }
+            }
+            z.vx[i] = vx_out
+            z.vz[i] = vz_out
             speed_sum = speed_sum + sp * sc
         }
         i = i + 1
     }
     z.ball_speed = speed_sum / n.to_f32()
+
+    // As the pit packs, the 2D circles shrink so the pile can "stack" in height
+    // (693 balls = one flat hex layer in the pit area); keeps the solver feasible.
+    let eff_k = (693.0 / maxf(z.in_pit.to_f32(), 1.0)).sqrt()
+    z.pit_k = clampf(eff_k, 0.42, 1.0)
 
     // splash decay
     let s: u32 = 0
@@ -339,8 +345,6 @@ fn build_hash(mut z: Zen) {
 fn solve_pairs(mut z: Zen, iter: u32) {
     let n = z.n
     let two_r = BALL_R * 2.0
-    let min_d2 = two_r * two_r + 0.000004
-    let cnt_d2 = (two_r * 1.1) * (two_r * 1.1)
     if iter == 0 {
         let q: u32 = 0
         while q < n {
@@ -372,12 +376,17 @@ fn solve_pairs(mut z: Zen, iter: u32) {
                                     let dx = z.px[j] - z.px[i]
                                     let dz = z.pz[j] - z.pz[i]
                                     let d2 = dx * dx + dz * dz
-                                    if d2 < cnt_d2 {
+                                    let tr = two_r
+                                    if (z.flags[i] & 4) == 4 && (z.flags[j] & 4) == 4 {
+                                        tr = two_r * z.pit_k
+                                    }
+                                    let tr2 = tr * tr + 0.000004
+                                    if d2 < tr2 {
                                         if iter == 0 {
                                             z.near[i] = z.near[i] + 1
                                             z.near[j] = z.near[j] + 1
                                         }
-                                        if d2 < min_d2 {
+                                        {
                                             let d = d2.sqrt()
                                             let nx = 0.0
                                             let nz = 0.0
@@ -388,7 +397,7 @@ fn solve_pairs(mut z: Zen, iter: u32) {
                                                 d = 0.0
                                                 nx = if (i & 1) == 0 { 1.0 } else { -1.0 }
                                             }
-                                            let ov = two_r - d
+                                            let ov = tr - d
                                             let push = 0.5 * 0.75 * ov
                                             z.px[i] = z.px[i] - nx * push
                                             z.pz[i] = z.pz[i] - nz * push
